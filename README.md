@@ -49,3 +49,9 @@ El resultado es `build/Andcreate.apk`. Para las pruebas del editor, instala Pyth
 Al abrir la app, Andcreate consulta como máximo una vez al día la última versión estable publicada en GitHub tras una comprobación exitosa. También puedes comprobarla desde la galería. Una versión nueva se descarga automáticamente y se comprueban el paquete, la versión y la firma. Android muestra el aviso de instalación y puede pedir permiso para instalar desde Andcreate.
 
 Para publicar otra versión, incrementa versionCode y versionName, conserva la misma clave de firma y crea una publicación estable con etiqueta `vX.Y.Z` y el archivo firmado en `dist/Andcreate.apk` dentro de la etiqueta. Si se adjunta `Andcreate.apk` directamente a la publicación, se descarga ese adjunto. Para regenerar el archivo de verificación usa `cd dist && sha256sum Andcreate.apk > Andcreate.apk.sha256`. Una compilación firmada con otra clave no puede actualizar la original. Las bifurcaciones deben adaptar la constante REPO y usar un identificador de paquete y un proveedor de archivos propios.
+
+## Recuperación y versión para navegador
+
+Desde la versión 1.0.1, si se cierra el proceso de Android System WebView, la app puede mostrar un lienzo básico nativo. Guarda un solo boceto separado y permite exportarlo como PNG. Pulsa **Editor** para volver a intentar abrir la galería. Un fallo puede interrumpir el último trazo antes de que se guarde.
+
+Para generar el editor en un único archivo HTML, ejecuta `npm run web` y `node browser.mjs`. El archivo `build/Andcreate.html` se puede servir desde localhost o HTTPS. Cada navegador conserva sus propios datos locales. Intercambia proyectos con la opción de exportación e importación. Las actualizaciones de la APK solo están disponibles en Android.

@@ -406,7 +406,7 @@ async function gallery() {
         .join('') +
       '</div>' +
       '<p>Los dibujos se guardan en este dispositivo. Exporta el proyecto o sube una copia antes de desinstalar.</p>' +
-      btn('update', RefreshCw, 'Buscar actualizaciones · 1.0.0'),
+      btn('update', RefreshCw, 'Buscar actualizaciones · 1.0.1'),
   )
 }
 function create() {
@@ -806,7 +806,7 @@ async function act(action) {
       case 'help':
         return show(
           'help',
-          'Andcreate · 1.0.0',
+          'Andcreate · 1.0.1',
           '<p>Un dedo o lápiz para dibujar. Usa dos dedos para ampliar, girar y desplazar. Un toque con dos dedos deshace y con tres rehace. El icono de encuadre restaura la vista.</p><p>Toca el pincel activo para cambiar la punta. Los deslizadores controlan tamaño y opacidad. Toca dos veces el cubo para ajustar la tolerancia.</p><p>Abre la galería con el título. El guardado local es automático. La nube usa copias manuales.</p>' +
             btn('update', RefreshCw, 'Buscar actualizaciones'),
         )

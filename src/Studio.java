@@ -29,7 +29,8 @@ public class Studio extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         pending = getIntent().getData();
-        web = new WebView(this);
+        try { web = new WebView(this); }
+        catch (RuntimeException unavailable) { showSketch(); return; }
         web.setBackgroundColor(0xff17181e);
         web.setOnApplyWindowInsetsListener((view, insets) -> {
             view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
@@ -45,6 +46,18 @@ public class Studio extends Activity {
         cfg.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.addJavascriptInterface(new Bridge(), "Android");
         web.setWebViewClient(new WebViewClient() {
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                if (view == web) {
+                    web = null;
+                    ready = false;
+                    picker = null;
+                    if (!isFinishing() && !isDestroyed()) showSketch();
+                }
+                if (view.getParent() instanceof android.view.ViewGroup)
+                    ((android.view.ViewGroup)view.getParent()).removeView(view);
+                view.destroy();
+                return true;
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) { return true; }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
                 Uri url = req.getUrl();
@@ -95,10 +108,11 @@ public class Studio extends Activity {
         }
     }
     @Override protected void onPause() {
-        web.evaluateJavascript("window.saveNow?.()",null);
+        if (web != null) web.evaluateJavascript("window.saveNow?.()",null);
         super.onPause();
     }
     @Override public void onBackPressed() {
+        if (web == null) { moveTaskToBack(true); return; }
         web.evaluateJavascript("window.goBack?.()", result -> { if (!"true".equals(result)) moveTaskToBack(true); });
     }
     private void notice(String message) {
@@ -115,14 +129,19 @@ public class Studio extends Activity {
                 });
         }
         @JavascriptInterface public void save(String name, String mime, String data) {
-            byte[] bytes = Base64.decode(data, Base64.DEFAULT);
+            saveBytes(name,mime,Base64.decode(data, Base64.DEFAULT));
+        }
+    }
+    private void showSketch() {
+        new QuickSketch(this).open();
+    }
+    void saveBytes(String name, String mime, byte[] bytes) {
             runOnUiThread(() -> {
                 if (exportData != null) return;
                 exportData = bytes;
                 startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(mime)
                     .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, name), 2);
-            });
-        }
+        });
     }
     @Override protected void onActivityResult(int req, int result, Intent intent) {
         super.onActivityResult(req, result, intent);
