@@ -886,3 +886,72 @@ button:focus-visible {
     font-size: 11px;
   }
 }
+
+#detail {
+  position: absolute;
+}
+.playing #detail,
+.redrawn #art {
+  visibility: hidden;
+}
+#inside .tools-compact {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.tools-compact button {
+  background: var(--chip);
+  min-width: 0;
+  font-size: 13px;
+}
+.tools-compact button.on {
+  color: var(--accent);
+  background: #493339;
+}
+#sceneView {
+  background: #111218;
+  width: 100%;
+  height: clamp(104px, 22vh, 210px);
+  object-fit: contain;
+  border-radius: 12px;
+  margin-bottom: 8px;
+}
+#inside .hint {
+  font-size: 12px;
+  color: var(--dull);
+  margin: 10px 2px;
+}
+#inside select {
+  min-height: 42px;
+}
+#overlay[data-panel='export'] article {
+  width: min(100vw, 460px);
+}
+#overlay[data-panel='export'] button {
+  font-size: 13px;
+}
+
+.miniTip {
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px;
+  height: 73px;
+  font-size: 12px;
+}
+.miniTip canvas {
+  width: 100%;
+  height: 39px;
+}
+#overlay[data-panel='catalog'] article {
+  width: min(100vw, 530px);
+}
+@media (min-height: 580px) {
+  #overlay[data-panel='subject'] #sceneView,
+  #overlay[data-panel='world'] #sceneView,
+  #overlay[data-panel='tone'] #sceneView {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+}

@@ -8,7 +8,7 @@
     />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' https://ruzvjfwfpqkjdyieaehy.supabase.co; object-src 'none'; frame-src 'none'; base-uri 'none'"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src blob:; media-src 'self' data: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' https://ruzvjfwfpqkjdyieaehy.supabase.co; object-src 'none'; frame-src 'none'; base-uri 'none'"
     />
     <link rel="icon" href="data:," />
     <title>Andcreate</title>
@@ -30,7 +30,8 @@
       <section id="work">
         <div id="stage">
           <div id="paper">
-            <canvas id="art"></canvas><canvas id="ghost" hidden></canvas><canvas id="guides"></canvas
+            <canvas id="art"></canvas><canvas id="detail" hidden></canvas
+            ><canvas id="ghost" hidden></canvas><canvas id="guides"></canvas
             ><canvas id="player" hidden></canvas>
           </div>
         </div>
@@ -54,6 +55,8 @@
       </article>
     </div>
     <div id="notice" role="status" hidden></div>
+    <input id="objfile" type="file" accept=".obj" hidden />
+    <input id="sound" type="file" accept="audio/*" hidden />
     <input id="file" type="file" hidden />
     <script src="app.js"></script>
   </body>

@@ -1,15 +1,21 @@
 {
   "name": "andcreate",
   "private": true,
-  "version": "1.1.1",
+  "version": "1.2.0",
   "scripts": {
     "web": "esbuild src/main.js --bundle --minify --legal-comments=eof --target=chrome100 --outfile=assets/app.js",
     "build": "bash build.sh"
   },
   "dependencies": {
+    "@mediabunny/aac-encoder": "1.66.8",
+    "@mediabunny/flac-encoder": "1.66.8",
+    "@mediabunny/mp3-encoder": "1.66.8",
     "@supabase/supabase-js": "2.121.0",
+    "ag-psd": "34.2.8",
+    "fflate": "0.8.4",
     "gifenc": "1.0.3",
-    "lucide": "1.95.0"
+    "lucide": "1.95.0",
+    "mediabunny": "1.66.8"
   },
   "devDependencies": {
     "esbuild": "0.28.2"

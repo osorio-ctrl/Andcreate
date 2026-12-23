@@ -195,6 +195,14 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as temp:
                 "Input.dispatchTouchEvent", {"type": "touch" + k, "touchPoints": t}
             )
 
+        # A fast twist with nearly stationary midpoint and radius is not Undo.
+        touch("Start", t)
+        touch("Move", [{"x": px - 36, "y": py - 6, "id": 1},
+                       {"x": px + 36, "y": py + 6, "id": 2}])
+        touch("End", [])
+        page.wait_for_timeout(140)
+        assert get() == 115
+        assert "rotate(0rad)" not in page.locator("#paper").evaluate("el=>el.style.transform")
         touch("Start", t)
         touch("End", [])
         page.wait_for_timeout(200)

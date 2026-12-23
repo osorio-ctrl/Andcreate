@@ -2,23 +2,33 @@
 
 Estudio gratuito de dibujo y animación 2D para Android. Funciona sin conexión y sin cuenta. Puedes guardar copias privadas de los dibujos y sus fotogramas en Supabase.
 
-**[Descargar la APK](https://github.com/osorio-ctrl/Andcreate/raw/refs/heads/main/dist/Andcreate.apk)** · [Versiones y sumas de comprobación](https://github.com/osorio-ctrl/Andcreate/releases) · [Análisis con REA](docs/rea.md)
+**[Descargar la APK](https://github.com/osorio-ctrl/Andcreate/raw/refs/heads/main/dist/Andcreate.apk)** · [Versiones y sumas de comprobación](https://github.com/osorio-ctrl/Andcreate/releases) · [Funciones y límites](docs/cobertura.md) · [Análisis con REA](docs/rea-1.2.md)
 
-<img alt="Andcreate en tableta con la línea de tiempo debajo del dibujo y el panel de capas a la derecha" src="docs/tableta.png" width="820">
+<img alt="Andcreate en tableta con dos nubes animadas y el panel de capas a la derecha" src="docs/tableta.png" width="820">
 
 ## Dibujar
 
 Usa Android 9 o posterior con Android System WebView actualizado. Descarga la APK y ábrela con el instalador de Android. Si el sistema lo solicita, autoriza al navegador o gestor de archivos que hayas usado para abrirla.
 
 - **+** crea un lienzo. La primera vez se abre un paisaje editable con una capa vacía para practicar.
-- **Pincel** abre las 18 puntas al volver a tocarlo. Marca tus favoritas con la estrella. Ajusta espaciado, densidad, ángulo y suavizado. La presión, la inclinación y el borrador del lápiz dependen del dispositivo.
+- **Pincel** abre las 18 puntas al volver a tocarlo. En **Animados** hay 37 ajustes con vista previa. En **Movimiento** puedes cambiar la fuerza y los ciclos. Marca tus favoritas con la estrella. Ajusta espaciado, densidad, ángulo y suavizado. La presión, la inclinación y el borrador del lápiz dependen del dispositivo.
 - **Crear sello** guarda la silueta de la capa activa. Dibuja la forma en una capa transparente o importa una imagen con transparencia. El sello se conserva en este dispositivo hasta reemplazarlo.
 - **Capas** permite cambiar orden, nombre, opacidad, fusión y bloqueo alfa de la capa activa. Aplicar una máscara modifica la capa inferior y consume la superior.
-- **⋯** reúne degradados, formas, texto, lazo, transformación, guías, simetría, histograma, paleta y efectos. Previsualiza el efecto y pulsa Aplicar para modificar la capa activa. Puedes deshacerlo.
+- **⋯** reúne difuminar, clonar, licuar, niveles, curvas, degradados, formas, texto, lazo, transformación, guías, simetría, histograma, paleta y efectos. Previsualiza el efecto y pulsa Aplicar para modificar la capa activa. Puedes deshacerlo.
 - **Solo lienzo** oculta las herramientas y deja un botón para volver debajo del dibujo. También se activa y desactiva con un toque de cuatro dedos o la tecla F. Usa dos dedos para mover, girar o ampliar. Toca con dos para deshacer y con tres para rehacer.
 - **A** abre la galería. El guardado local es automático. Antes de desinstalar o borrar datos, exporta los proyectos o guarda copias en la nube.
 
-<p><img alt="Línea de tiempo en móvil" src="docs/animacion.png" width="30%"> <img alt="Pinceles con vistas previas" src="docs/pinceles.png" width="30%"> <img alt="Solo lienzo" src="docs/lienzo.png" width="30%"></p>
+<p><img alt="Dibujo en móvil" src="docs/movil.png" width="30%"> <img alt="Pinceles animados" src="docs/animados.png" width="30%"> <img alt="Movimiento independiente de una nube" src="docs/objeto.png" width="30%"></p>
+
+### Ampliar sin perder nitidez
+
+El editor conserva el recorrido, el tamaño y la presión de los nuevos trazos compatibles. Al acercar con dos dedos, vuelve a dibujar la zona visible hasta un 6400 %. Usa **Cubo → Editar trazos** para cambiar color, grosor y posición. Guarda una copia de la capa antes de aplicar filtros, difuminar o fusionar. Las operaciones sobre píxeles, fotos y capas antiguas tienen la resolución de la imagen. [Detalles de la prueba y límites](docs/cobertura.md).
+
+## Escena · Nubes
+
+Abre **+ → Escena · Nubes**. Selecciona una nube en Capas y toca el **cubo → Objeto**. Prueba a variar Recorrido X y Ciclos. Aplica los cambios. Luego abre **Luz y tiempo** y desplaza la luz para ver el efecto en ambas nubes y el paisaje. Cada capa puede moverse por separado. En **Añadir modelo** puedes elegir entre ocho figuras o cargar una malla OBJ.
+
+[Proyecto editable](https://github.com/osorio-ctrl/Andcreate/raw/refs/heads/main/docs/Nubes.andcreate) · [Vídeo de seis segundos](https://github.com/osorio-ctrl/Andcreate/raw/refs/heads/main/docs/Nubes.mp4)
 
 ## Animar
 
@@ -26,6 +36,7 @@ Usa Android 9 o posterior con Android System WebView actualizado. Descarga la AP
 2. Pulsa **+** en la tira para empezar en blanco o **Duplicar** para continuar sobre una copia. Los círculos superpuestos muestran el fotograma anterior en rojo y el siguiente en azul. La guía se excluye al exportar.
 3. Toca la miniatura actual para ajustar su duración, cambiar el orden o eliminarla. Ajusta la velocidad de 1 a 30 fps y activa **Ida y vuelta** si quieres invertir el recorrido al final.
 4. Pulsa **▶** para reproducir. **Exportar** guarda la animación como GIF o el fotograma actual como PNG o JPEG. Elige **Proyecto** para seguir editando las capas y los tiempos en otro dispositivo. El GIF por capas sigue disponible.
+5. Para un vídeo con audio usa **Cubo → Añadir sonido** y luego **Exportar → Más formatos**. Elige un contenedor disponible en tu dispositivo. [Imágenes, vídeo, sonido y geometría](docs/cobertura.md#salidas-y-límites).
 
 [Descargar Estrella fugaz, proyecto editable](https://github.com/osorio-ctrl/Andcreate/raw/refs/heads/main/docs/Estrella.andcreate) · [Ver el GIF](docs/Estrella.gif)
 
@@ -58,7 +69,7 @@ npm run build
 unset SIGN_PASS
 ```
 
-El resultado es `build/Andcreate.apk`. Para las pruebas del editor, instala Python con Playwright, Pillow y Chromium. Ejecuta `npm run web`, `python tests/editor.py` y `python tests/animation.py`. Se comprueban el dibujo, los gestos, los archivos, el GIF, la separación de capas y la ubicación de los controles en siete tamaños de pantalla. Las licencias de las dependencias figuran en [NOTICES](assets/NOTICES.txt).
+El resultado es `build/Andcreate.apk`. Para las pruebas del editor, instala Python con Playwright, Pillow, Chromium y FFprobe. Ejecuta `npm run web`, `python tests/editor.py`, `python tests/animation.py` y `python tests/scene.py`. Se comprueban el dibujo, los gestos, los archivos, el GIF, la separación de capas y la ubicación de los controles en siete tamaños de pantalla. Las licencias de las dependencias figuran en [NOTICES](assets/NOTICES.txt).
 
 ## Actualizaciones
 
@@ -68,7 +79,7 @@ Para publicar otra versión, incrementa versionCode y versionName, conserva la m
 
 ## Recuperación y versión para navegador
 
-Si falla Android System WebView, la app puede mostrar **Boceto**, un modo nativo básico que guarda una secuencia local separada de la galería. Permite dibujar, duplicar, ver el dibujo anterior y reproducir hasta 12 fotogramas a 6 fps. Exporta PNG o GIF de 384 × 480. Desde la versión 1.1.1, si el proceso de Android se cierra mientras el editor inicia, vuelve a abrir Andcreate para entrar en Boceto. Pulsa **Editor** para reintentar el inicio completo o **⋯** para buscar actualizaciones. Un fallo puede interrumpir el último trazo antes de que se guarde.
+En el emulador Android 14 con WebView 113 se verificó la recuperación en Boceto. La prueba del editor avanzado se hizo en Chromium. Si falla Android System WebView, la app puede mostrar **Boceto**, un modo nativo básico que guarda una secuencia local separada de la galería. Permite dibujar, duplicar, ver el dibujo anterior y reproducir hasta 12 fotogramas a 6 fps. Exporta PNG o GIF de 384 × 480. Desde la versión 1.1.1, si el proceso de Android se cierra mientras el editor inicia, vuelve a abrir Andcreate para entrar en Boceto. Pulsa **Editor** para reintentar el inicio completo o **⋯** para buscar actualizaciones. Un fallo puede interrumpir el último trazo antes de que se guarde.
 
 Para generar el editor en un único archivo HTML, ejecuta `npm run web` y `node browser.mjs`. El archivo `build/Andcreate.html` se puede servir desde localhost o HTTPS. Cada navegador conserva sus propios datos locales. Intercambia proyectos con la opción de exportación e importación. Las actualizaciones de la APK solo están disponibles en Android.
 

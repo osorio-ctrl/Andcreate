@@ -1,3 +1,4 @@
+import { linkTip, animated, node, localPoint, drawScene, flatten, rebuild } from './scene.js'
 import { art, guides, doc, active, render, canvas, copy, remember, $ } from './document.js'
 export const brushes = [
   'Tinta',
@@ -22,6 +23,10 @@ export const brushes = [
 export const pen = {
   tool: 'brush',
   brush: 0,
+  presetId: -1,
+  fx: 0,
+  speed: 2,
+  amount: 46,
   spacing: 100,
   density: 65,
   tipAngle: 35,
@@ -47,6 +52,7 @@ let scale = 1,
   stroke,
   gesture,
   points = new Map()
+const maxZoom = 64
 const stage = $('stage')
 const length = (x, y) => Math.hypot(x, y)
 function place() {
@@ -64,6 +70,7 @@ function place() {
     'rad) scale(' +
     scale +
     ')'
+  invalidateDetail()
   $('zoom').querySelector('span').textContent = Math.round(scale * 100) + ' %'
 }
 export function fit() {
@@ -74,7 +81,7 @@ export function fit() {
   place()
 }
 export function zoom(f) {
-  scale = Math.min(12, Math.max(0.01, scale * f))
+  scale = Math.min(maxZoom, Math.max(0.01, scale * f))
   place()
 }
 function coords(e) {
@@ -101,6 +108,15 @@ export function grid() {
   }
   c.lineWidth = Math.max(1, w / 900)
   c.strokeStyle = '#6ba6e687'
+  if (pen.perspective) {
+    c.strokeStyle = '#3fc7e59e'
+    for (const v of [w * 0.13, w * 0.87])
+      for (let i = 0; i < 10; i++) {
+        line(v, h * 0.44, (w * i) / 9, 0)
+        line(v, h * 0.44, (w * i) / 9, h)
+      }
+    line(0, h * 0.44, w, h * 0.44)
+  }
   if (pen.grid) {
     let d = Math.max(w, h) / 12
     for (let i = 0; i < w; i += d) line(i, 0, i, h)
@@ -207,10 +223,13 @@ export function makeTip() {
   ctx.drawImage(source, left, top, sw, sh, (256 - sw * k) / 2, (256 - sh * k) / 2, sw * k, sh * k)
   localStorage.setItem('tip', mask.toDataURL())
   installTip(mask)
+  pen.presetId = -1
+  pen.fx = 0
   pen.brush = 18
   pen.tool = 'brush'
 }
-function stamp(c, pt, b, r) {
+const currentPen = pen
+function stamp(c, pt, b, r, pen = currentPen, random = Math.random) {
   c.save()
   c.translate(pt.x, pt.y)
   c.fillStyle = pen.color
@@ -233,7 +252,7 @@ function stamp(c, pt, b, r) {
     c.drawImage(tint, -r, -r, 2 * r, 2 * r)
   } else if (b === 8) {
     c.rotate(angle)
-    c.globalAlpha = 0.65
+    c.globalAlpha *= 0.65
     const n = Math.max(3, Math.round(22 * density))
     for (let j = 0; j < n; j++) {
       const u = ((j + 0.5) * 2) / n - 1
@@ -264,23 +283,19 @@ function stamp(c, pt, b, r) {
     }
   } else if (b === 11 || b === 15) {
     const n = Math.max(2, Math.round((b === 11 ? 25 : 55) * density))
-    c.globalAlpha = b === 11 ? 0.7 : 0.27
+    c.globalAlpha *= b === 11 ? 0.7 : 0.27
     for (let i = 0; i < n; i++) {
-      const a = Math.random() * Math.PI * 2,
-        d = (b === 11 ? 1.65 : 1) * r * Math.sqrt(Math.random())
-      dot(Math.cos(a) * d, Math.sin(a) * d, Math.max(0.5, r * Math.random() * (b === 11 ? 0.2 : 0.12)))
+      const a = random() * Math.PI * 2,
+        d = (b === 11 ? 1.65 : 1) * r * Math.sqrt(random())
+      dot(Math.cos(a) * d, Math.sin(a) * d, Math.max(0.5, r * random() * (b === 11 ? 0.2 : 0.12)))
     }
   } else if (b === 13) {
     const width = Math.max(1, Math.round(2 * r))
     c.fillRect(Math.round(pt.x - r) - pt.x, Math.round(pt.y - r) - pt.y, width, width)
   } else if (b === 14) {
-    c.globalAlpha = 0.045 + density * 0.06
+    c.globalAlpha *= 0.045 + density * 0.06
     for (let i = 0; i < 4; i++)
-      dot(
-        r * (Math.random() - 0.5) * 0.45,
-        r * (Math.random() - 0.5) * 0.45,
-        r * (0.7 + Math.random() * 0.28),
-      )
+      dot(r * (random() - 0.5) * 0.45, r * (random() - 0.5) * 0.45, r * (0.7 + random() * 0.28))
   } else if (b === 16) {
     const g = c.createRadialGradient(0, 0, 0, 0, 0, r)
     g.addColorStop(0, '#ffffff')
@@ -300,11 +315,11 @@ function stamp(c, pt, b, r) {
     c.closePath()
     c.fill()
   } else if (b === 1 || b === 5 || b === 6) {
-    c.globalAlpha = b === 1 ? 0.22 : b === 5 ? 0.8 : 0.36
+    c.globalAlpha *= b === 1 ? 0.22 : b === 5 ? 0.8 : 0.36
     for (let i = 0; i < Math.max(1, Math.round((b === 5 ? 10 : 36) * density)); i++) {
-      const a = Math.random() * 6.283,
-        d = Math.random() * r
-      dot(Math.cos(a) * d, Math.sin(a) * d, b === 6 ? r * 0.36 : Math.max(0.4, Math.random() * r * 0.12))
+      const a = random() * 6.283,
+        d = random() * r
+      dot(Math.cos(a) * d, Math.sin(a) * d, b === 6 ? r * 0.36 : Math.max(0.4, random() * r * 0.12))
     }
   } else if (b === 2) {
     const g = c.createRadialGradient(0, 0, 0, 0, 0, r)
@@ -314,7 +329,7 @@ function stamp(c, pt, b, r) {
     dot(0, 0, r)
   } else {
     if (b === 3) {
-      c.globalAlpha = 0.21
+      c.globalAlpha *= 0.21
       c.scale(1, 0.7)
     }
     if (b === 4) {
@@ -325,6 +340,7 @@ function stamp(c, pt, b, r) {
   }
   c.restore()
 }
+linkTip(stamp)
 export function sample(canvas, b) {
   const c = canvas.getContext('2d'),
     color = pen.color
@@ -339,6 +355,7 @@ export function sample(canvas, b) {
   pen.color = color
 }
 function move(pt) {
+  invalidateDetail()
   const { base, c, ink, tool, start, last } = stroke
   const w = art.width,
     h = art.height
@@ -373,12 +390,43 @@ function move(pt) {
     stroke.path = path
     return
   }
+  if (tool === 'liquify') {
+    const r = Math.max(5, pen.size),
+      left = Math.max(0, Math.floor(pt.x - 2 * r)),
+      top = Math.max(0, Math.floor(pt.y - 2 * r))
+    const width = Math.min(w - left, Math.ceil(4 * r)),
+      height = Math.min(h - top, Math.ceil(4 * r))
+    if (width <= 0 || height <= 0) return
+    const im = c.getImageData(left, top, width, height),
+      src = im.data.slice()
+    const dx = pt.x - last.x,
+      dy = pt.y - last.y
+    for (let i = 0; i < width * height; i++) {
+      const x = i % width,
+        y = (i / width) | 0,
+        d = Math.hypot(left + x - pt.x, top + y - pt.y) / r
+      if (d >= 1) continue
+      const f = ((1 - d * d) ** 2 * pen.opacity) / 100
+      const sx = Math.max(0, Math.min(width - 1, Math.round(x - dx * f))),
+        sy = Math.max(0, Math.min(height - 1, Math.round(y - dy * f)))
+      for (let a = 0; a < 4; a++) im.data[i * 4 + a] = src[(sy * width + sx) * 4 + a]
+    }
+    c.putImageData(im, left, top)
+    stroke.last = pt
+    render()
+    return
+  }
   if (tool === 'move') {
     c.clearRect(0, 0, w, h)
     c.drawImage(base, pt.x - start.x, pt.y - start.y)
     render()
     return
   }
+  if (tool === 'shape' || tool === 'gradient')
+    stroke.points = [
+      [start.x, start.y, 1, 0],
+      [pt.x, pt.y, 1, 0],
+    ]
   const t = ink.getContext('2d')
   if (tool === 'gradient') {
     const dx = pt.x - start.x,
@@ -442,7 +490,14 @@ function move(pt) {
         X = last.x + (pt.x - last.x) * f,
         Y = last.y + (pt.y - last.y) * f,
         r = (pen.size * (last.p + (pt.p - last.p) * f)) / 2
-      if (tool === 'smudge') {
+      if (tool === 'cloneInk') {
+        t.save()
+        t.beginPath()
+        t.arc(X, Y, r, 0, 2 * Math.PI)
+        t.clip()
+        t.drawImage(base, start.x - pen.origin.x, start.y - pen.origin.y)
+        t.restore()
+      } else if (tool === 'smudge') {
         t.save()
         t.beginPath()
         t.arc(X, Y, r, 0, Math.PI * 2)
@@ -459,7 +514,11 @@ function move(pt) {
           if (Y < 2 * r) ys.push(Y + h)
           if (Y > h - 2 * r) ys.push(Y - h)
         }
-        for (const x of xs) for (const y of ys) stamp(t, { x, y, tilt: pt.tilt }, b, r)
+        for (const x of xs)
+          for (const y of ys) {
+            stamp(t, { x, y, tilt: pt.tilt }, b, r)
+            stroke.points.push([+x.toFixed(3), +y.toFixed(3), +r.toFixed(3), pt.tilt])
+          }
       }
     }
   }
@@ -501,14 +560,91 @@ function revert() {
   if (!stroke) return
   stroke.c.clearRect(0, 0, art.width, art.height)
   stroke.c.drawImage(stroke.base, 0, 0)
-  stroke = null
+  stroke = doc.live = null
   render()
   grid()
 }
 export function drawing() {
   return !!stroke
 }
+let refresh = true,
+  lastDraw = 0
+const detail = $('detail')
+function detailOff() {
+  detail.hidden = true
+  document.body.classList.remove('redrawn')
+  refresh = true
+}
+export function invalidateDetail() {
+  refresh = true
+}
+function refine(now) {
+  requestAnimationFrame(refine)
+  if (document.hidden || !doc.scene || doc.busy || document.body.classList.contains('playing')) return
+  const live = animated(doc.layers, doc.scene)
+  let layers = doc.layers
+  if (stroke) {
+    if (!stroke.points.length || active().lock || pen.brush === 18 || scale * devicePixelRatio <= 1.04)
+      return
+    const l = active(),
+      pending = node(pen, stroke.tool, stroke.points)
+    pending.seed = stroke.seed
+    layers = doc.layers.map((o) =>
+      o === l
+        ? { ...l, under: l.nodes ? l.under : stroke.base, nodes: [...(l.nodes || []), pending] }
+        : o,
+    )
+  }
+  if (!refresh && (!live || now - lastDraw < 1000 / Math.min(doc.fps * 2, 30))) return
+  if (!live && (scale * devicePixelRatio <= 1.04 || !layers.some((l) => l.visible && l.nodes?.length))) {
+    if (!detail.hidden) detailOff()
+    refresh = false
+    return
+  }
+  const w = art.width,
+    h = art.height,
+    box = stage.getBoundingClientRect()
+  // Redraw only the visible region, also for rotated or panned canvases.
+  const corners = [box.left, box.right].flatMap((clientX) =>
+    [box.top, box.bottom].map((clientY) => coords({ clientX, clientY })),
+  )
+  const xs = corners.map((p) => p.x),
+    ys = corners.map((p) => p.y)
+  const x = Math.max(0, Math.floor(Math.min(...xs) - 1)),
+    y = Math.max(0, Math.floor(Math.min(...ys) - 1))
+  const dw = Math.min(w, Math.ceil(Math.max(...xs) + 1)) - x,
+    dh = Math.min(h, Math.ceil(Math.max(...ys) + 1)) - y
+  if (dw <= 0 || dh <= 0) return detailOff()
+  const k = Math.min(scale * devicePixelRatio, Math.sqrt(5200000 / (dw * dh)), 8192 / dw, 8192 / dh)
+  const W = Math.ceil(dw * k),
+    H = Math.ceil(dh * k)
+  if (detail.width !== W || detail.height !== H) {
+    detail.width = W
+    detail.height = H
+  }
+  const c = detail.getContext('2d')
+  c.resetTransform()
+  c.clearRect(0, 0, W, H)
+  c.scale(W / dw, H / dh)
+  c.translate(-x, -y)
+  drawScene(
+    c,
+    layers,
+    w,
+    h,
+    doc.background,
+    doc.scene,
+    live ? (now / 1000 / doc.scene.duration) % 1 : 0,
+    true,
+  )
+  detail.style.cssText = 'left:' + x + 'px;top:' + y + 'px;width:' + dw + 'px;height:' + dh + 'px'
+  detail.hidden = false
+  document.body.classList.add('redrawn')
+  refresh = false
+  lastDraw = now
+}
 export function connect({ changed, act, pick, notify, selection }) {
+  requestAnimationFrame(refine)
   new ResizeObserver(fit).observe(stage)
   stage.onwheel = (e) => {
     e.preventDefault()
@@ -529,11 +665,16 @@ export function connect({ changed, act, pick, notify, selection }) {
       return
     }
     if (pen.onlyPen && e.pointerType === 'touch') return
-    const p = coords(e),
-      l = active(),
+    const l = active(),
+      p = localPoint(coords(e), l.motion, art.width, art.height),
       c = l.c.getContext('2d')
     if (p.x < 0 || p.x >= art.width || p.y < 0 || p.y >= art.height) return
     const tool = e.buttons & 32 ? 'erase' : pen.tool
+    if (tool === 'cloneInk' && !pen.origin) {
+      pen.origin = p
+      notify('Origen seleccionado')
+      return
+    }
     if (tool === 'picker') {
       const data = art.getContext('2d').getImageData(p.x, p.y, 1, 1).data
       pick(
@@ -547,7 +688,11 @@ export function connect({ changed, act, pick, notify, selection }) {
     }
     if (!l.visible) return notify('La capa está oculta')
     if (l.lock && tool === 'erase') return notify('Desactiva el bloqueo alfa para borrar')
+    doc.live = l
+    detailOff()
     stroke = {
+      points: [],
+      seed: (Math.random() * 2147483647) | 0,
       tool,
       start: p,
       last: p,
@@ -567,8 +712,12 @@ export function connect({ changed, act, pick, notify, selection }) {
     if (gesture && points.size >= 2) {
       const now = touch(),
         g = gesture
-      if (length(now.x - g.x, now.y - g.y) > 5 || Math.abs(now.d - g.d) > 5) g.moved = true
-      scale = Math.min(12, Math.max(0.01, (g.scale * now.d) / g.d))
+      if (
+        length(now.x - g.x, now.y - g.y) > 5 ||
+        Math.abs(now.d - g.d) > 5 ||
+        Math.abs(Math.sin((now.a - g.a) / 2)) * g.d > 3
+      ) g.moved = true
+      scale = Math.min(maxZoom, Math.max(0.01, (g.scale * now.d) / g.d))
       angle = g.angle + now.a - g.a
       const rect = stage.getBoundingClientRect(),
         dx = g.x - rect.left - rect.width / 2 - g.x0,
@@ -578,7 +727,7 @@ export function connect({ changed, act, pick, notify, selection }) {
       y = now.y - rect.top - rect.height / 2 - ((dy * Math.cos(a) + dx * Math.sin(a)) * scale) / g.scale
       place()
     } else if (stroke && stroke.tool !== 'fill') {
-      const p = coords(e)
+      const p = localPoint(coords(e), active().motion, art.width, art.height)
       if (stroke.tool === 'brush') {
         const a = pen.smooth / 110
         p.x = p.x * (1 - a) + stroke.last.x * a
@@ -596,7 +745,7 @@ export function connect({ changed, act, pick, notify, selection }) {
     } else if (stroke) {
       if (stroke.tool === 'select') {
         const path = stroke.path
-        stroke = null
+        stroke = doc.live = null
         selection(path)
         return
       }
@@ -605,8 +754,26 @@ export function connect({ changed, act, pick, notify, selection }) {
       l.c = stroke.base
       remember()
       l.c = result
+      const { tool, points, base } = stroke
+      if (points.length && !l.lock && (tool !== 'brush' || pen.brush !== 18)) {
+        if (!l.nodes) {
+          const pixels = base.getContext('2d').getImageData(0, 0, base.width, base.height).data
+          let empty = true
+          for (let i = 3; i < pixels.length; i += 4)
+            if (pixels[i]) {
+              empty = false
+              break
+            }
+          if (!empty) {
+            l.base = l.png || base.toDataURL()
+            l.under = base
+          }
+        }
+        l.nodes = [...(l.nodes || []), { ...node(pen, tool, points), seed: stroke.seed }]
+        rebuild(l, art.width, art.height, doc.scene)
+      } else flatten(l)
       l.png = null
-      stroke = null
+      stroke = doc.live = null
       changed()
     }
   }

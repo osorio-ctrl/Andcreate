@@ -1,3 +1,4 @@
+import { animated, drawScene, moving } from './scene.js'
 import {
   doc,
   art,
@@ -32,6 +33,7 @@ let expanded = false,
   playing = false,
   generation = 0,
   paintToken = 0
+let soundtrack
 let ui
 export function setupTimeline(callbacks) {
   ui = callbacks
@@ -47,27 +49,68 @@ export function resetTimeline() {
   expanded = doc.frames.length > 1
 }
 
-// A separate canvas keeps playback and onion skin out of the file and eyedropper.
-async function compose(frame, w, h, ghost = false) {
+async function decode(src) {
+  const img = new Image()
+  img.src = src
+  await img.decode()
+  if (img.width !== art.width || img.height !== art.height) throw Error('Tamaño de fotograma incorrecto')
+  return img
+}
+export async function compose(frame, w, h, ghost = false, t = 0) {
   const result = canvas(w, h),
     ctx = result.getContext('2d')
-  if (!ghost && doc.background) {
-    ctx.fillStyle = doc.background
-    ctx.fillRect(0, 0, w, h)
-  }
+  ctx.scale(w / art.width, h / art.height)
+  const items = []
   for (const l of frame.layers) {
-    if (!l.visible || (ghost && doc.layers.some((other) => other.visible && other.png === l.png)))
+    if (
+      !l.visible ||
+      (ghost &&
+        doc.layers.some(
+          (other) =>
+            other.visible &&
+            other.png === l.png &&
+            !moving(l) &&
+            JSON.stringify(l.motion) === JSON.stringify(other.motion),
+        ))
+    )
       continue
-    const img = new Image()
-    img.src = l.png
-    await img.decode()
-    if (img.width !== art.width || img.height !== art.height)
-      throw Error('Tamaño de fotograma incorrecto')
-    ctx.globalAlpha = Number.isFinite(l.alpha) ? Math.min(1, Math.max(0, l.alpha)) : 1
-    ctx.globalCompositeOperation = Object.hasOwn(modes, l.mode) ? l.mode : 'source-over'
-    ctx.drawImage(img, 0, 0, w, h)
+    const stored = doc.layers.find((o) => o.png === l.png)
+    const image = stored?.c || (await decode(l.png))
+    const under = l.base ? stored?.under || (await decode(l.base)) : null
+    items.push({
+      ...l,
+      mode: Object.hasOwn(modes, l.mode) ? l.mode : 'source-over',
+      alpha: Number.isFinite(l.alpha) ? Math.min(1, Math.max(0, l.alpha)) : 1,
+      c: image,
+      under,
+    })
   }
+  drawScene(ctx, items, art.width, art.height, ghost ? null : doc.background, doc.scene, t, false)
   return result
+}
+export function sequence(frames = doc.frames, ping = doc.ping) {
+  const order = scheduleFrames(frames, ping)
+  const dynamic = frames.some((f) => animated(f.layers, doc.scene))
+  const duration = dynamic && frames.length === 1 ? doc.scene.duration * doc.fps : 0
+  const total = duration || order.reduce((sum, n) => sum + frames[n].hold, 0)
+  let elapsed = 0
+  const out = []
+  for (const n of order) {
+    const count = duration || frames[n].hold
+    const step = dynamic ? 1 : count
+    for (let j = 0; j < count; j += step) {
+      out.push({
+        n,
+        frame: frames[n],
+        t: elapsed / total,
+        seconds: elapsed / doc.fps,
+        delay: step / doc.fps,
+        dynamic,
+      })
+      elapsed += step
+    }
+  }
+  return out
 }
 async function ghosts() {
   const token = ++paintToken,
@@ -150,6 +193,10 @@ function scheduleFrames(frames, ping) {
 }
 export function stop() {
   ++generation
+  if (soundtrack) {
+    soundtrack.pause()
+    soundtrack = null
+  }
   if (!playing) return
   playing = false
   document.body.classList.remove('playing')
@@ -158,7 +205,13 @@ export function stop() {
 }
 async function play() {
   if (playing) return stop()
-  if (doc.frames.length < 2) return ui.notify('Añade otro fotograma con +')
+  storeFrame()
+  const plan = sequence()
+  if (plan.length < 2) return ui.notify('Añade otro fotograma con +')
+  if (doc.audio) {
+    soundtrack = new Audio(doc.audio)
+    soundtrack.play().catch(() => ui.notify('Audio no disponible'))
+  }
   const id = ++generation
   playing = true
   document.body.classList.add('playing')
@@ -168,16 +221,20 @@ async function play() {
   const w = (screen.width = Math.round(art.width * factor)),
     h = (screen.height = Math.round(art.height * factor))
   const ctx = screen.getContext('2d'),
-    order = scheduleFrames(doc.frames, doc.ping)
+    order = plan
   const cache = new Map()
   const cacheSize = Math.max(2, Math.floor(8500000 / (w * h)))
   let i = 0
   try {
     while (id === generation) {
-      const n = order[i],
-        f = doc.frames[n]
-      if (!cache.has(n)) {
-        const frame = await compose(f, w, h)
+      const { n, frame: f, t, delay, dynamic } = order[i]
+      if (i === 0 && soundtrack && soundtrack.currentTime > 0) {
+        soundtrack.currentTime = 0
+        soundtrack.play().catch(() => {})
+      }
+      const start = performance.now()
+      if (dynamic || !cache.has(n)) {
+        const frame = await compose(f, w, h, false, t)
         if (id !== generation) return
         if (cache.size >= cacheSize) cache.delete(cache.keys().next().value)
         cache.set(n, frame)
@@ -187,7 +244,9 @@ async function play() {
       screen.hidden = false
       reveal(n)
       i = (i + 1) % order.length
-      await new Promise((resolve) => setTimeout(resolve, (1000 * f.hold) / doc.fps))
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.max(1, 1000 * delay - (performance.now() - start))),
+      )
     }
   } catch (err) {
     stop()
@@ -302,13 +361,12 @@ export async function encodeAnimation(byLayer = false) {
     ? current.layers.filter((l) => l.visible).map((l) => ({ layers: [l], hold: 1 }))
     : doc.frames.slice()
   if (!frames.length) throw Error('No hay capas visibles')
-  const order = scheduleFrames(frames, doc.ping)
-  const fps = doc.fps
+  const order = sequence(frames)
   doc.busy = true
   try {
-    for (const [i, n] of order.entries()) {
+    for (const [i, item] of order.entries()) {
       ui.notify('GIF  ' + (i + 1) + ' / ' + order.length)
-      const frame = await compose(frames[n], w, h)
+      const frame = await compose(item.frame, w, h, false, item.t)
       c.fillStyle = doc.background || '#ffffff'
       c.fillRect(0, 0, w, h)
       c.drawImage(frame, 0, 0)
@@ -316,7 +374,7 @@ export async function encodeAnimation(byLayer = false) {
         palette = quantize(pixels, 256)
       gif.writeFrame(applyPalette(pixels, palette), w, h, {
         palette,
-        delay: (1000 * frames[n].hold) / fps,
+        delay: 1000 * item.delay,
       })
       await new Promise((resolve) => setTimeout(resolve, 1))
     }

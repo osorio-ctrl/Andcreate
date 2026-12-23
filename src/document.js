@@ -1,3 +1,4 @@
+import { drawScene, defaults, world, pose, validateNodes } from './scene.js'
 import { valle } from './valle.js'
 
 export const art = document.querySelector('#art'),
@@ -85,6 +86,8 @@ export function reset(w, h, name, demo = false) {
     undo: [],
     redo: [],
     background: '#ffffff',
+    scene: { ...defaults },
+    audio: null,
     frames: [{ hold: 1 }],
     frame: 0,
     fps: 12,
@@ -98,22 +101,11 @@ export function reset(w, h, name, demo = false) {
 export function render() {
   const c = art.getContext('2d')
   c.clearRect(0, 0, art.width, art.height)
-  if (doc.background) {
-    c.fillStyle = doc.background
-    c.fillRect(0, 0, art.width, art.height)
-  }
-  for (const l of doc.layers)
-    if (l.visible) {
-      c.save()
-      c.globalAlpha = l.alpha
-      c.globalCompositeOperation = l.mode
-      c.drawImage(l.c, 0, 0)
-      c.restore()
-    }
+  drawScene(c, doc.layers, art.width, art.height, doc.background, doc.scene, 0, false, doc.live)
 }
 // Inactive frames stay compressed. The current frame owns the live canvases.
 export function storeFrame(thumbnail = false) {
-  const layers = doc.layers.map(({ c, ...l }, i) => {
+  const layers = doc.layers.map(({ c, under, ...l }, i) => {
     if (!l.png) l.png = doc.layers[i].png = c.toDataURL()
     return l
   })
@@ -144,6 +136,8 @@ export function snapshot() {
     index: doc.index,
     background: doc.background,
     layers: current.layers,
+    scene: doc.scene,
+    audio: doc.audio,
     frame: doc.frame,
     fps: doc.fps,
     ping: doc.ping,
@@ -214,7 +208,17 @@ export async function openDoc(d, clone = false, history = false) {
           throw Error('Imagen de fotograma incompatible')
         validated.add(png)
       }
-      return { ...props, png }
+      if (
+        props.base &&
+        (typeof props.base !== 'string' || !/^data:image\/png;base64,[a-z0-9+/=]+$/i.test(props.base))
+      )
+        throw Error('Fondo incompatible')
+      return {
+        ...props,
+        png,
+        nodes: history ? props.nodes : validateNodes(props.nodes),
+        motion: props.motion ? pose(props.motion) : undefined,
+      }
     })
     return {
       hold: Math.min(48, Math.max(1, f.hold | 0)),
@@ -230,7 +234,7 @@ export async function openDoc(d, clone = false, history = false) {
   doc.busy = true
   try {
     const layers = []
-    for (const l of d.layers) {
+    for (const l of checked[frame].layers) {
       if (typeof l.png !== 'string' || !l.png.startsWith('data:image/png;base64,'))
         throw Error('Capa incompatible')
       let c = history && doc.layers.find((o) => o.png === l.png && !layers.some((q) => q.c === o.c))?.c
@@ -242,8 +246,19 @@ export async function openDoc(d, clone = false, history = false) {
         c = canvas(w, h)
         c.getContext('2d').drawImage(image, 0, 0)
       }
+      let under
+      if (l.base) {
+        under = new Image()
+        under.src = l.base
+        await under.decode()
+        if (under.width !== w || under.height !== h) throw Error('Fondo incompatible')
+      }
       layers.push({
         c,
+        base: l.base,
+        under,
+        nodes: l.nodes,
+        motion: l.motion,
         png: l.png,
         name: String(l.name).slice(0, 60),
         alpha: Number.isFinite(l.alpha) ? Math.min(1, Math.max(0, l.alpha)) : 1,
@@ -259,6 +274,12 @@ export async function openDoc(d, clone = false, history = false) {
     Object.assign(doc, {
       frame,
       frames: checked,
+      scene: world(d.scene),
+      audio:
+        typeof d.audio === 'string' &&
+        /^data:audio\/[a-zA-Z.0-9+-]+;base64,[a-zA-Z0-9+/=]+$/.test(d.audio)
+          ? d.audio
+          : null,
       fps: Math.max(1, Math.min(30, d.fps | 0 || 12)),
       ping: !!d.ping,
     })

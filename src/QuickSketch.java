@@ -32,7 +32,12 @@ final class QuickSketch extends View {
     private Canvas ink;
     private Bitmap previous;
     private float x, y;
-    private boolean drawing;
+    private boolean drawing, navigating;
+    private final Matrix camera = new Matrix(), initial = new Matrix(), inverse = new Matrix();
+    private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+    private final float[] fingers = new float[4];
+    private Bitmap earlier;
+
     private static final ExecutorService writes = Executors.newSingleThreadExecutor();
 
     QuickSketch(Studio context) {
@@ -96,7 +101,7 @@ final class QuickSketch extends View {
     private void frameMenu(){
         pause();
         new AlertDialog.Builder(host).setTitle("Boceto · 6 fps")
-            .setItems(new String[]{"Duplicar al final",onion?"Ocultar guía":"Mostrar guía","Quitar último","Exportar GIF","Abrir editor","Buscar actualizaciones"},(d,n)->{
+            .setItems(new String[]{"Duplicar al final",onion?"Ocultar guía":"Mostrar guía","Quitar último","Exportar GIF","Abrir editor","Buscar actualizaciones","Encuadrar"},(d,n)->{
                 if(n==0)append(true);
                 if(n==1){onion=!onion;invalidate();}
                 if(n==2&&frames.size()>1)new AlertDialog.Builder(host)
@@ -110,6 +115,7 @@ final class QuickSketch extends View {
                 if(n==3)exportGif();
                 if(n==4)host.retryEditor();
                 if(n==5)host.checkFromSketch();
+                if(n==6){camera.reset();invalidate();}
             }).show();
     }
     private Button symbol(String sign,String description,OnClickListener action){
@@ -226,11 +232,17 @@ final class QuickSketch extends View {
             } finally { frozen.recycle(); }
         });
     }
+    @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
+        super.onSizeChanged(w,h,oldW,oldH);
+        camera.reset();
+    }
     @Override protected void onDraw(Canvas screen){
         float k = Math.min((getWidth()-24f)/1080,(getHeight()-24f)/1350);
         float cx=getWidth()/2f,cy=getHeight()/2f;
         area.set(cx-540*k,cy-675*k,cx+540*k,cy+675*k);
-        screen.drawBitmap(paper,null,area,null);
+        screen.save();
+        screen.concat(camera);
+        screen.drawBitmap(paper,null,area,bitmapPaint);
         if(!playing&&onion&&index>0){
             Paint ghost=new Paint(Paint.ANTI_ALIAS_FLAG);
             // Use inverse luminance as coverage so white paper stays transparent.
@@ -240,23 +252,62 @@ final class QuickSketch extends View {
                 0,0,0,0,106,
                 -.12f,-.24f,-.04f,0,102
             }));
+            ghost.setFilterBitmap(true);
             screen.drawBitmap(frames.get(index-1),null,area,ghost);
         }
+        screen.restore();
     }
     @Override public boolean onTouchEvent(MotionEvent e) {
         if(playing){pause();return true;}
         int action=e.getActionMasked();
-        float nx=(e.getX()-area.left)*1080/area.width(),ny=(e.getY()-area.top)*1350/area.height();
+        if(action==MotionEvent.ACTION_DOWN) navigating=false;
+        if(action==MotionEvent.ACTION_POINTER_DOWN && e.getPointerCount()==2){
+            // Cancel the tentative dot before starting a two-finger transform.
+            if(drawing){
+                ink.drawBitmap(previous,0,0,null);
+                previous=earlier;
+                earlier=null;
+                drawing=false;
+            }
+            navigating=true;
+            initial.set(camera);
+            fingers[0]=e.getX(0); fingers[1]=e.getY(0);
+            fingers[2]=e.getX(1); fingers[3]=e.getY(1);
+            invalidate();
+            return true;
+        }
+        if(navigating){
+            if(action==MotionEvent.ACTION_MOVE && e.getPointerCount()==2){
+                float[] destination={e.getX(0),e.getY(0),e.getX(1),e.getY(1)};
+                Matrix delta=new Matrix(), next=new Matrix();
+                if(delta.setPolyToPoly(fingers,0,destination,0,2)){
+                    next.setConcat(delta,initial);
+                    float zoom=next.mapRadius(1);
+                    if(zoom>=.15f && zoom<=12f)camera.set(next);
+                    invalidate();
+                }
+            }
+            if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)navigating=false;
+            return true;
+        }
+        float[] location={e.getX(),e.getY()};
+        if(area.isEmpty()||!camera.invert(inverse))return true;
+        inverse.mapPoints(location);
+        float nx=(location[0]-area.left)*1080/area.width();
+        float ny=(location[1]-area.top)*1350/area.height();
         if(action==MotionEvent.ACTION_DOWN) {
-            if(!area.contains(e.getX(),e.getY()))return false;
+            if(!area.contains(location[0],location[1]))return true;
+            earlier=previous;
             previous=paper.copy(Bitmap.Config.RGB_565,false);
             x=nx;y=ny;drawing=true;ink.drawPoint(x,y,brush);
         }
-        if(!drawing)return false;
+        if(!drawing)return true;
         if(action==MotionEvent.ACTION_MOVE||action==MotionEvent.ACTION_UP){
             ink.drawLine(x,y,nx,ny,brush);x=nx;y=ny;
         }
-        if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){drawing=false;save();}
+        if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
+            drawing=false;earlier=null;save();
+        }
         invalidate();
         return true;
     }

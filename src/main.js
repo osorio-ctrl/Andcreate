@@ -1,3 +1,16 @@
+import { presets, preset as motionPreset } from './motionTips.js'
+import { produce, formatsMenu } from './export.js'
+import { Box, Waves, Droplet, Triangle, Blend as Liquify, AudioLines, PenLine } from 'lucide'
+import {
+  directorAction,
+  directorInput,
+  setupDirector,
+  clouds,
+  soundFile,
+  importModel,
+} from './director.js'
+import { animated, flatten, drawNodes } from './scene.js'
+import { invalidateDetail } from './paint.js'
 import { colorControls } from './colors.js'
 import {
   setupTimeline,
@@ -30,7 +43,6 @@ import {
   createElement,
   Brush,
   Eraser,
-  Hand,
   PaintBucket,
   Pipette,
   Shapes,
@@ -288,7 +300,7 @@ function layers() {
 function tools() {
   const specs = [
     ['brush', Brush, 'Pincel'],
-    ['smudge', Hand, 'Difuminar'],
+    ['scene', Box, 'Escena'],
     ['erase', Eraser, 'Borrador'],
     [
       pen.tool === 'gradient' ? 'gradient' : 'fill',
@@ -313,7 +325,9 @@ function tools() {
       'more',
       Ellipsis,
       'Más herramientas',
-      ['shape', 'move', 'select', 'picker'].includes(pen.tool) ? 'on' : '',
+      ['shape', 'move', 'select', 'picker', 'smudge', 'liquify', 'cloneInk'].includes(pen.tool)
+        ? 'on'
+        : '',
     )
   $('colors').innerHTML = colors()
   $('stack').innerHTML = layers()
@@ -343,6 +357,7 @@ function controls() {
   $('return').innerHTML = ib('focus', Minimize, 'Mostrar herramientas')
 }
 function changed() {
+  invalidateDetail()
   render()
   storeFrame(true)
   schedule()
@@ -380,6 +395,7 @@ function options() {
         .join('') +
       '</select>' +
       bar('alpha', 'Opacidad', Math.round(l.alpha * 100), 100, '%', 0) +
+      btn('subject', Box, 'Movimiento y material') +
       btn('applyLayer', Check, 'Aplicar cambios', 'primary') +
       row(btn('up', ArrowUp, 'Subir'), btn('down', ArrowDown, 'Bajar')) +
       btn('lock', Lock, l.lock ? 'Desbloquear alfa' : 'Bloquear alfa') +
@@ -396,6 +412,10 @@ function brushMenu() {
     'brush',
     'Pinceles',
     row(btn('precision', Settings2, 'Ajustes'), btn('makeTip', Stamp, 'Crear sello')) +
+      row(
+        btn('catalog', Waves, 'Animados · 37', pen.presetId >= 0 ? 'on' : ''),
+        btn('inks', Waves, 'Movimiento', pen.fx ? 'on' : ''),
+      ) +
       '<div class="brushList">' +
       brushes
         .map(
@@ -537,7 +557,7 @@ async function gallery() {
         .join('') +
       '</div>' +
       '<p>Los dibujos se guardan en este dispositivo. Exporta el proyecto o sube una copia antes de desinstalar.</p>' +
-      btn('update', RefreshCw, 'Buscar actualizaciones · 1.1.1'),
+      btn('update', RefreshCw, 'Buscar actualizaciones · 1.2.0'),
   )
 }
 function create() {
@@ -552,11 +572,21 @@ function create() {
       row(...['1080×1080', '1080×1920', '1920×1080'].map((v) => btn('preset:' + v, null, v))) +
       btn('white', FilePlus, 'Crear lienzo', 'primary') +
       btn('transparent', Grid2X2, 'Crear transparente') +
-      btn('demo', GalleryHorizontal, 'Abrir ejemplo editable'),
+      btn('demo', GalleryHorizontal, 'Abrir ejemplo editable') +
+      btn('cloudDemo', Box, 'Escena · Nubes'),
   )
 }
 function more() {
   const entries = [
+    ['smudge', Droplet, 'Difuminar'],
+    ['liquify', Liquify, 'Licuar'],
+    ['cloneInk', Stamp, 'Clonar'],
+    ['scene', Box, 'Escena'],
+    ['catalog', Waves, 'Animados'],
+    ['paths', PenLine, 'Trazos'],
+    ['tone', SlidersHorizontal, 'Niveles'],
+    ['models', Box, 'Modelos 3D'],
+    ['audio', AudioLines, 'Sonido'],
     ['picker', Pipette, 'Muestra'],
     ['fill', PaintBucket, 'Relleno'],
     ['move', Move, 'Mover'],
@@ -586,16 +616,20 @@ async function exportFile(format) {
   const byLayer = format === 'layerGif'
   if (byLayer) format = 'gif'
   const project = format === 'andcreate'
-  const mime = format === 'gif' ? 'image/gif' : project ? 'application/json' : 'image/' + format
-  const name = doc.name.replace(/[^a-zA-Z0-9áéíóúñ _-]/gi, '_') + '.' + format
-  const blob =
-    format === 'gif'
+  let mime = format === 'gif' ? 'image/gif' : project ? 'application/json' : 'image/' + format
+  const name =
+    doc.name.replace(/[^a-zA-Z0-9áéíóúñ _-]/gi, '_') + '.' + (format === 'png2' ? 'png' : format)
+  const blob = !['gif', 'png', 'jpeg', 'andcreate'].includes(format)
+    ? await produce(format, notify)
+    : format === 'gif'
       ? await encodeAnimation(byLayer)
       : project
         ? new Blob([JSON.stringify(projectData())], { type: mime })
         : await new Promise((ok) => art.toBlob(ok, mime, 0.97))
   if (!blob) throw Error('No se pudo exportar')
+  mime = blob.type || mime
   if (window.Android) {
+    if (blob.size > 64000000) throw Error('Máximo de 64 MB en Android')
     const reader = new FileReader()
     reader.onload = () => Android.save(name, mime, reader.result.split(',')[1])
     reader.readAsDataURL(blob)
@@ -707,6 +741,36 @@ async function act(action) {
     if (isPlaying() && k !== 'play') stop()
     if (
       [
+        'scene',
+        'subject',
+        'importOBJ',
+        'models',
+        'model',
+        'world',
+        'paths',
+        'tone',
+        'inks',
+        'applyScene',
+        'effectPen',
+        'resetScene',
+        'freeze',
+        'dropPath',
+        'recolorPath',
+        'audio',
+        'muteTrack',
+      ].includes(k)
+    )
+      return await directorAction(k, i)
+    if (k === 'cloudDemo') {
+      await saveNow()
+      reset(960, 640, 'Nubes al atardecer')
+      clouds()
+      pen.tool = 'brush'
+      ready()
+      return
+    }
+    if (
+      [
         'animate',
         'frame',
         'blank',
@@ -721,7 +785,9 @@ async function act(action) {
       ].includes(k)
     )
       return await timeAction(k, i)
-    if (['brush', 'smudge', 'erase', 'fill', 'picker', 'move', 'shape'].includes(k)) {
+    if (
+      ['brush', 'liquify', 'cloneInk', 'smudge', 'erase', 'fill', 'picker', 'move', 'shape'].includes(k)
+    ) {
       if (k === 'brush' && pen.tool === k) return brushMenu()
       if (k === 'shape')
         return show(
@@ -743,6 +809,10 @@ async function act(action) {
       pen.tool = k
       close()
       tools()
+      if (k === 'cloneInk') {
+        pen.origin = null
+        notify('Toca el origen y dibuja en el destino')
+      }
       if (k === 'picker') notify('Toca un color del lienzo')
       if (k === 'move') notify('Arrastra para mover la capa activa')
       return
@@ -757,7 +827,41 @@ async function act(action) {
         return more()
       case 'brushMenu':
         return brushMenu()
+      case 'catalog':
+        show(
+          'catalog',
+          'Pinceles animados',
+          btn('inks', Settings2, 'Ajustar movimiento') +
+            '<div class="tools-compact">' +
+            presets
+              .map(
+                ([name], i) =>
+                  '<button data-action="presetInk:' +
+                  i +
+                  '" class="miniTip ' +
+                  (i === pen.presetId ? 'on' : '') +
+                  '"><canvas width="214" height="52"></canvas>' +
+                  name +
+                  '</button>',
+              )
+              .join('') +
+            '</div>',
+        )
+        return animateTips()
+      case 'presetInk':
+        Object.assign(pen, motionPreset(i))
+        pen.tool = 'brush'
+        close()
+        tools()
+        notify(presets[i][0])
+        return
       case 'type':
+        if (pen.presetId >= 0) {
+          pen.fx = 0
+          pen.spacing = Number(localStorage.getItem('brush.spacing') || 100)
+          pen.density = Number(localStorage.getItem('brush.density') || 65)
+        }
+        pen.presetId = -1
         pen.brush = i
         pen.tool = 'brush'
         close()
@@ -829,6 +933,7 @@ async function act(action) {
         return
       case 'commitEffect':
         remember()
+        flatten(l)
         l.c = filtered(l.c, 1)
         l.png = null
         close()
@@ -966,15 +1071,20 @@ async function act(action) {
         $('file').accept = k === 'image' ? 'image/*' : '*/*'
         $('file').click()
         return
+      case 'formats':
+        return show('formats', 'Formatos', formatsMenu(btn))
       case 'export':
         return show(
           'export',
           'Exportar',
-          (doc.frames.length > 1 ? btn('save:gif', Film, 'GIF · animación', 'primary') : '') +
+          (doc.frames.length > 1 || animated(doc.layers, doc.scene)
+            ? btn('save:gif', Film, 'GIF · animación', 'primary')
+            : '') +
             btn('save:layerGif', Layers, 'GIF · por capas') +
             btn('save:png', FileImage, 'PNG · imagen sin pérdida') +
             btn('save:jpeg', FileImage, 'JPEG · imagen ligera') +
             btn('save:andcreate', Save, 'Proyecto .andcreate · con capas') +
+            btn('formats', Film, 'Más formatos') +
             btn('cloud', CloudUpload, 'Guardar en la nube'),
         )
       case 'save':
@@ -1011,7 +1121,7 @@ async function act(action) {
       case 'help':
         return show(
           'help',
-          'Andcreate · 1.1.1',
+          'Andcreate · 1.2.0',
           '<p>Dibuja con un dedo o lápiz. Usa dos dedos para ampliar, girar y mover. Toca con dos para deshacer o con tres para rehacer.</p><p>Toca el pincel activo para cambiar la punta. La claqueta abre la animación. Pulsa + en la tira para añadir un fotograma.</p><p>Toca con cuatro dedos para ocultar o mostrar los controles. La A abre la galería. El guardado local es automático.</p>' +
             btn('update', RefreshCw, 'Buscar actualizaciones'),
         )
@@ -1066,7 +1176,8 @@ async function act(action) {
         return show(
           'guide',
           'Guías',
-          btn('grid', Grid2X2, 'Cuadrícula', pen.grid ? 'on' : '') +
+          btn('perspective', Triangle, 'Perspectiva', pen.perspective ? 'on' : '') +
+            btn('grid', Grid2X2, 'Cuadrícula', pen.grid ? 'on' : '') +
             '<p>Simetría de pincel y formas</p>' +
             btn('radial', Sun, 'Radial × 6', pen.radial ? 'on' : '') +
             ['Sin simetría', 'Vertical', 'Horizontal', 'Cuadrantes']
@@ -1075,6 +1186,11 @@ async function act(action) {
               )
               .join(''),
         )
+      case 'perspective':
+        pen.perspective = !pen.perspective
+        grid()
+        close()
+        return
       case 'grid':
         pen.grid = !pen.grid
         grid()
@@ -1095,6 +1211,12 @@ async function act(action) {
       throw Error('No hay otra capa en esa dirección')
     if (k === 'addText' && !$('words').value.trim()) throw Error('Introduce el texto')
     remember()
+    if (
+      ['applyTransform', 'flipX', 'flipY', 'applyFilter', 'clear', 'invert'].includes(k) ||
+      (k === 'part' && v !== 'copy')
+    )
+      flatten(l)
+    if (['mask', 'merge'].includes(k)) flatten(doc.layers[a - 1])
     switch (k) {
       case 'part': {
         if (v !== 'erase') {
@@ -1186,6 +1308,17 @@ async function act(action) {
         c.textAlign = 'center'
         c.textBaseline = 'middle'
         c.fillText(text, w / 2, h / 2, w * 0.94)
+        active().nodes = [
+          {
+            kind: 'text',
+            text,
+            color: pen.color,
+            font: $('font').value,
+            opacity: 100,
+            size: +$('fontSize').value,
+            pts: [[w / 2, h / 2, 1, 0]],
+          },
+        ]
         pen.tool = 'move'
         break
       }
@@ -1248,7 +1381,8 @@ document.oninput = (e) => {
   if (el.type === 'range' && el.id !== 'hueStrip') {
     el.style.setProperty('--p', (100 * (el.value - el.min)) / (el.max - el.min) + '%')
     el.nextElementSibling.textContent = el.value + el.nextElementSibling.dataset.unit
-    if (Object.hasOwn(pen, el.id)) {
+    if (directorInput(el)) return
+    if (Object.hasOwn(pen, el.id) && el.id !== 'amount') {
       pen[el.id] = Number(el.value)
       if (['smooth', 'spacing', 'tipAngle', 'density'].includes(el.id))
         localStorage.setItem('brush.' + el.id, el.value)
@@ -1258,6 +1392,14 @@ document.oninput = (e) => {
   }
   if (el.id === 'wheel') colorControls(el.value)
   if (el.id === 'hex' && /^#[0-9a-f]{6}$/i.test(el.value)) colorControls(el.value)
+}
+$('objfile').onchange = (e) => {
+  importModel(e.target.files[0]).catch((err) => notify(err.message))
+  e.target.value = ''
+}
+$('sound').onchange = (e) => {
+  soundFile(e.target.files[0]).catch((err) => notify(err.message))
+  e.target.value = ''
 }
 $('file').onchange = (e) => {
   readFile(e.target.files[0]).catch((err) => notify(err.message))
@@ -1306,6 +1448,7 @@ document.onvisibilitychange = () => {
 window.addEventListener('pagehide', saveNow)
 async function init() {
   await restoreTip()
+  setupDirector({ ib, btn, row, bar, show, tools, close, changed, notify })
   setupTimeline({ ib, btn, show, close, row, bar, notify, ask, changed, tools })
   for (const key of ['smooth', 'spacing', 'tipAngle', 'density'])
     if (localStorage.getItem('brush.' + key)) pen[key] = Number(localStorage.getItem('brush.' + key))
@@ -1327,3 +1470,42 @@ async function init() {
   window.Android?.editorReady?.()
 }
 init()
+
+function animateTips() {
+  const tips = [...document.querySelectorAll('.miniTip canvas')]
+  const colors = ['#ffab8c', '#91dcd9', '#c7baff', '#ffe195', '#f7deb7']
+  const examples = presets.map((_, i) => {
+    const preset = motionPreset(i)
+    const pts = []
+    const gap = [7, 17].includes(preset.brush) ? 16 : [11, 14, 15, 6].includes(preset.brush) ? 5 : 2
+    for (let x = 18; x <= 196; x += gap)
+      pts.push([x, 26 + 7 * Math.sin(0.048 * x), 2 + 5 * Math.sin(((x - 18) / 178) * Math.PI), -0.56])
+    return {
+      kind: 'brush',
+      pts,
+      color: colors[i % 5],
+      size: 14,
+      opacity: 100,
+      tipAngle: 33,
+      seed: i + 1,
+      ...preset,
+    }
+  })
+  let last = -100
+  function frame(t) {
+    if (!tips[0]?.isConnected) return
+    if (!document.hidden && t - last >= 90) {
+      last = t
+      const rect = $('inside').getBoundingClientRect()
+      for (const [i, el] of tips.entries()) {
+        const box = el.getBoundingClientRect()
+        if (box.top > rect.bottom || box.bottom < rect.top) continue
+        const ctx = el.getContext('2d')
+        ctx.clearRect(0, 0, 214, 52)
+        drawNodes(ctx, [examples[i]], 214, 52, (t / 3000) % 1, doc.scene)
+      }
+    }
+    requestAnimationFrame(frame)
+  }
+  frame(performance.now())
+}
