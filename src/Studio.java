@@ -26,9 +26,27 @@ public class Studio extends Activity {
     private boolean ready;
     private final AtomicBoolean checking = new AtomicBoolean();
 
+    private static final String OPENING = "openingEditor";
+
+    void retryEditor() {
+        getPreferences(0).edit().remove(OPENING).commit();
+        recreate();
+    }
+
+    void checkFromSketch() { check(true); }
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         pending = getIntent().getData();
+        SharedPreferences prefs = getPreferences(0);
+        if (System.currentTimeMillis() - prefs.getLong("last",0) > 86400000L) check(false);
+        // Some WebView failures stop the entire host before onRenderProcessGone.
+        // Persist the marker before loading any WebView component.
+        if (prefs.getBoolean(OPENING, false)) {
+            showSketch();
+            return;
+        }
+        prefs.edit().putBoolean(OPENING, true).commit();
         try { web = new WebView(this); }
         catch (RuntimeException unavailable) { showSketch(); return; }
         web.setBackgroundColor(0xff17181e);
@@ -89,8 +107,6 @@ public class Studio extends Activity {
             }
         });
         web.loadUrl("https://" + LOCAL + "/index.html");
-        long now = System.currentTimeMillis();
-        if (now - getPreferences(0).getLong("last",0) > 86400000L) check(false);
     }
 
     @Override protected void onNewIntent(Intent i) {
@@ -119,6 +135,11 @@ public class Studio extends Activity {
         runOnUiThread(() -> Toast.makeText(this, message, Toast.LENGTH_LONG).show());
     }
     public final class Bridge {
+        @JavascriptInterface public void editorReady() {
+            runOnUiThread(() -> {
+                if (web != null && !isDestroyed()) getPreferences(0).edit().remove(OPENING).apply();
+            });
+        }
         @JavascriptInterface public void focusMode(boolean enabled) {
             runOnUiThread(() -> {
                 android.view.View decor = getWindow().getDecorView();
@@ -149,6 +170,7 @@ public class Studio extends Activity {
         }
     }
     private void showSketch() {
+        getPreferences(0).edit().putBoolean(OPENING, true).apply();
         new QuickSketch(this).open();
         notice("WebView no disponible · Modo básico");
     }

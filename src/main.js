@@ -537,7 +537,7 @@ async function gallery() {
         .join('') +
       '</div>' +
       '<p>Los dibujos se guardan en este dispositivo. Exporta el proyecto o sube una copia antes de desinstalar.</p>' +
-      btn('update', RefreshCw, 'Buscar actualizaciones · 1.1.0'),
+      btn('update', RefreshCw, 'Buscar actualizaciones · 1.1.1'),
   )
 }
 function create() {
@@ -1011,7 +1011,7 @@ async function act(action) {
       case 'help':
         return show(
           'help',
-          'Andcreate · 1.1.0',
+          'Andcreate · 1.1.1',
           '<p>Dibuja con un dedo o lápiz. Usa dos dedos para ampliar, girar y mover. Toca con dos para deshacer o con tres para rehacer.</p><p>Toca el pincel activo para cambiar la punta. La claqueta abre la animación. Pulsa + en la tira para añadir un fotograma.</p><p>Toca con cuatro dedos para ocultar o mostrar los controles. La A abre la galería. El guardado local es automático.</p>' +
             btn('update', RefreshCw, 'Buscar actualizaciones'),
         )
@@ -1324,5 +1324,6 @@ async function init() {
   if (!current) reset(1080, 1350, 'Lago al atardecer', true)
   ready()
   connect({ changed, act, pick, notify, selection })
+  window.Android?.editorReady?.()
 }
 init()

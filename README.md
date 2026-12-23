@@ -68,7 +68,7 @@ Para publicar otra versión, incrementa versionCode y versionName, conserva la m
 
 ## Recuperación y versión para navegador
 
-Si falla Android System WebView, la app muestra **Boceto**, un modo nativo básico que guarda una secuencia local separada de la galería. Permite dibujar, duplicar, ver el dibujo anterior y reproducir hasta 12 fotogramas a 6 fps. Exporta PNG o GIF de 384 × 480. Pulsa **Editor** para volver a intentar abrir la galería. Un fallo puede interrumpir el último trazo antes de que se guarde.
+Si falla Android System WebView, la app puede mostrar **Boceto**, un modo nativo básico que guarda una secuencia local separada de la galería. Permite dibujar, duplicar, ver el dibujo anterior y reproducir hasta 12 fotogramas a 6 fps. Exporta PNG o GIF de 384 × 480. Desde la versión 1.1.1, si el proceso de Android se cierra mientras el editor inicia, vuelve a abrir Andcreate para entrar en Boceto. Pulsa **Editor** para reintentar el inicio completo o **⋯** para buscar actualizaciones. Un fallo puede interrumpir el último trazo antes de que se guarde.
 
 Para generar el editor en un único archivo HTML, ejecuta `npm run web` y `node browser.mjs`. El archivo `build/Andcreate.html` se puede servir desde localhost o HTTPS. Cada navegador conserva sus propios datos locales. Intercambia proyectos con la opción de exportación e importación. Las actualizaciones de la APK solo están disponibles en Android.
 

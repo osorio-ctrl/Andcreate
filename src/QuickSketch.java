@@ -96,7 +96,7 @@ final class QuickSketch extends View {
     private void frameMenu(){
         pause();
         new AlertDialog.Builder(host).setTitle("Boceto · 6 fps")
-            .setItems(new String[]{"Duplicar al final",onion?"Ocultar guía":"Mostrar guía","Quitar último","Exportar GIF","Abrir editor"},(d,n)->{
+            .setItems(new String[]{"Duplicar al final",onion?"Ocultar guía":"Mostrar guía","Quitar último","Exportar GIF","Abrir editor","Buscar actualizaciones"},(d,n)->{
                 if(n==0)append(true);
                 if(n==1){onion=!onion;invalidate();}
                 if(n==2&&frames.size()>1)new AlertDialog.Builder(host)
@@ -108,7 +108,8 @@ final class QuickSketch extends View {
                         writes.execute(()->file(end).delete());
                     }).show();
                 if(n==3)exportGif();
-                if(n==4)host.recreate();
+                if(n==4)host.retryEditor();
+                if(n==5)host.checkFromSketch();
             }).show();
     }
     private Button symbol(String sign,String description,OnClickListener action){
@@ -157,7 +158,7 @@ final class QuickSketch extends View {
             colors.setVisibility(state);controls.setVisibility(state);
             strip.setVisibility(state);size.setVisibility(state);
         }));
-        top.addView(button("Editor",v->host.recreate()));
+        top.addView(button("Editor",v->host.retryEditor()));
         top.addView(symbol("⋯","Opciones",v->frameMenu()));
         layout.addView(top,new LinearLayout.LayoutParams(-1,dp(44)));
         layout.addView(this,new LinearLayout.LayoutParams(-1,0,1));
