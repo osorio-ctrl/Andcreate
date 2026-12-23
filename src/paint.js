@@ -8,10 +8,27 @@ export const brushes = [
   'Salpicado',
   'Óleo',
   'Puntos',
+  'Cerdas',
+  'Trama',
+  'Cruzado',
+  'Partículas',
+  'Cuadrícula',
+  'Píxel',
+  'Acuarela',
+  'Carboncillo',
+  'Neón',
+  'Estrellas',
 ]
 export const pen = {
   tool: 'brush',
   brush: 0,
+  spacing: 100,
+  density: 65,
+  tipAngle: 35,
+  radial: 0,
+  wrap: false,
+  gradient: '#ffcf8b',
+  radialFill: false,
   color: '#ff735f',
   size: 24,
   opacity: 100,
@@ -50,11 +67,8 @@ function place() {
   $('zoom').querySelector('span').textContent = Math.round(scale * 100) + ' %'
 }
 export function fit() {
-  const mobile = stage.clientWidth < 600
-  scale = Math.min(
-    (stage.clientWidth - (mobile ? 24 : 64)) / art.width,
-    (stage.clientHeight - (mobile ? 88 : 64)) / art.height,
-  )
+  const pad = document.body.classList.contains('zen') ? 4 : stage.clientWidth < 620 ? 18 : 44
+  scale = Math.min((stage.clientWidth - pad) / art.width, (stage.clientHeight - pad) / art.height)
   scale = Math.max(0.005, scale)
   angle = x = y = 0
   place()
@@ -93,6 +107,12 @@ export function grid() {
     for (let i = 0; i < h; i += d) line(0, i, w, i)
   }
   c.strokeStyle = '#21dbdedd'
+  if (pen.radial > 1) {
+    for (let i = 0; i < pen.radial; i++) {
+      const a = (2 * Math.PI * i) / pen.radial
+      line(w / 2, h / 2, w / 2 + Math.cos(a) * (w + h), h / 2 + Math.sin(a) * (w + h))
+    }
+  }
   if (pen.mirror & 1) line(w / 2, 0, w / 2, h)
   if (pen.mirror & 2) line(0, h / 2, w, h / 2)
 }
@@ -142,6 +162,54 @@ function fill(c, X, Y) {
   }
   c.putImageData(im, 0, 0)
 }
+// Turn the non-empty area of a layer into a reusable alpha mask.
+let tip, tint, tintColor
+function installTip(mask) {
+  tip = mask
+  tintColor = null
+  if (brushes.length === 18) brushes.push('Mi sello')
+}
+export async function restoreTip() {
+  const data = localStorage.getItem('tip')
+  if (!data) return
+  const img = new Image()
+  img.src = data
+  try {
+    await img.decode()
+    installTip(img)
+  } catch {
+    localStorage.removeItem('tip')
+  }
+}
+export function makeTip() {
+  const source = active().c,
+    { width: w, height: h } = source
+  const rgba = source.getContext('2d').getImageData(0, 0, w, h).data
+  let left = w,
+    top = h,
+    right = -1,
+    bottom = -1
+  for (let y = 0, i = 3; y < h; y++)
+    for (let x = 0; x < w; x++, i += 4) {
+      if (!rgba[i]) continue
+      left = Math.min(left, x)
+      right = Math.max(right, x)
+      top = Math.min(top, y)
+      bottom = Math.max(bottom, y)
+    }
+  if (right < 0) throw Error('Dibuja el sello en una capa vacía')
+  const sw = right - left + 1,
+    sh = bottom - top + 1,
+    k = 256 / Math.max(sw, sh)
+  const mask = canvas(256, 256),
+    ctx = mask.getContext('2d')
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(source, left, top, sw, sh, (256 - sw * k) / 2, (256 - sh * k) / 2, sw * k, sh * k)
+  localStorage.setItem('tip', mask.toDataURL())
+  installTip(mask)
+  pen.brush = 18
+  pen.tool = 'brush'
+}
 function stamp(c, pt, b, r) {
   c.save()
   c.translate(pt.x, pt.y)
@@ -151,9 +219,89 @@ function stamp(c, pt, b, r) {
     c.arc(x, y, d, 0, Math.PI * 2)
     c.fill()
   }
-  if (b === 1 || b === 5 || b === 6) {
+  const angle = (pen.tipAngle * Math.PI) / 180,
+    density = pen.density / 100
+  if (b === 18) {
+    if (tintColor !== pen.color) {
+      tint = canvas(256, 256)
+      const ctx = tint.getContext('2d')
+      ctx.drawImage(tip, 0, 0)
+      ctx.globalCompositeOperation = 'source-in'
+      ctx.fillStyle = tintColor = pen.color
+      ctx.fillRect(0, 0, 256, 256)
+    }
+    c.drawImage(tint, -r, -r, 2 * r, 2 * r)
+  } else if (b === 8) {
+    c.rotate(angle)
+    c.globalAlpha = 0.65
+    const n = Math.max(3, Math.round(22 * density))
+    for (let j = 0; j < n; j++) {
+      const u = ((j + 0.5) * 2) / n - 1
+      dot(r * u, Math.sin(j * 13) * r * 0.24, Math.max(0.4, (r * (0.3 + Math.abs(Math.sin(j)))) / n))
+    }
+  } else if (b === 9 || b === 10 || b === 12) {
+    // Keep hatch and mesh lines fixed in paper space while the nib moves.
+    c.beginPath()
+    c.arc(0, 0, r, 0, Math.PI * 2)
+    c.clip()
+    c.translate(-pt.x, -pt.y)
+    const spacing = Math.max(3, r * (1.1 - density * 0.88))
+    c.strokeStyle = pen.color
+    c.lineWidth = Math.max(0.7, spacing * 0.17)
+    for (let pass = 0; pass < (b === 9 ? 1 : 2); pass++) {
+      const a = (b === 12 ? 0 : angle) + (pass * Math.PI) / 2
+      c.save()
+      c.rotate(a)
+      const X = pt.x * Math.cos(a) + pt.y * Math.sin(a),
+        Y = pt.y * Math.cos(a) - pt.x * Math.sin(a)
+      c.beginPath()
+      for (let y = Math.floor((Y - r) / spacing) * spacing; y <= Y + r; y += spacing) {
+        c.moveTo(X - r, y)
+        c.lineTo(X + r, y)
+      }
+      c.stroke()
+      c.restore()
+    }
+  } else if (b === 11 || b === 15) {
+    const n = Math.max(2, Math.round((b === 11 ? 25 : 55) * density))
+    c.globalAlpha = b === 11 ? 0.7 : 0.27
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2,
+        d = (b === 11 ? 1.65 : 1) * r * Math.sqrt(Math.random())
+      dot(Math.cos(a) * d, Math.sin(a) * d, Math.max(0.5, r * Math.random() * (b === 11 ? 0.2 : 0.12)))
+    }
+  } else if (b === 13) {
+    const width = Math.max(1, Math.round(2 * r))
+    c.fillRect(Math.round(pt.x - r) - pt.x, Math.round(pt.y - r) - pt.y, width, width)
+  } else if (b === 14) {
+    c.globalAlpha = 0.045 + density * 0.06
+    for (let i = 0; i < 4; i++)
+      dot(
+        r * (Math.random() - 0.5) * 0.45,
+        r * (Math.random() - 0.5) * 0.45,
+        r * (0.7 + Math.random() * 0.28),
+      )
+  } else if (b === 16) {
+    const g = c.createRadialGradient(0, 0, 0, 0, 0, r)
+    g.addColorStop(0, '#ffffff')
+    g.addColorStop(0.14, '#ffffff')
+    g.addColorStop(0.3, pen.color + 'd0')
+    g.addColorStop(1, pen.color + '00')
+    c.fillStyle = g
+    dot(0, 0, r)
+  } else if (b === 17) {
+    c.rotate(angle)
+    c.beginPath()
+    for (let j = 0; j < 10; j++) {
+      const a = (Math.PI * j) / 5,
+        d = j % 2 ? r * 0.43 : r
+      c.lineTo(d * Math.cos(a), d * Math.sin(a))
+    }
+    c.closePath()
+    c.fill()
+  } else if (b === 1 || b === 5 || b === 6) {
     c.globalAlpha = b === 1 ? 0.22 : b === 5 ? 0.8 : 0.36
-    for (let i = 0; i < (b === 5 ? 6 : 24); i++) {
+    for (let i = 0; i < Math.max(1, Math.round((b === 5 ? 10 : 36) * density)); i++) {
       const a = Math.random() * 6.283,
         d = Math.random() * r
       dot(Math.cos(a) * d, Math.sin(a) * d, b === 6 ? r * 0.36 : Math.max(0.4, Math.random() * r * 0.12))
@@ -181,7 +329,7 @@ export function sample(canvas, b) {
   const c = canvas.getContext('2d'),
     color = pen.color
   pen.color = '#f5e0d9'
-  for (let i = 10; i < 190; i += b === 7 ? 14 : 1)
+  for (let i = 10; i < 190; i += [7, 17, 18].includes(b) ? 18 : b === 11 || b === 14 ? 4 : 1)
     stamp(
       c,
       { x: i, y: 22 + 10 * Math.sin(i * 0.037), tilt: -0.6 },
@@ -232,7 +380,18 @@ function move(pt) {
     return
   }
   const t = ink.getContext('2d')
-  if (tool === 'shape') {
+  if (tool === 'gradient') {
+    const dx = pt.x - start.x,
+      dy = pt.y - start.y
+    if (Math.hypot(dx, dy) < 1) return
+    const gradient = pen.radialFill
+      ? t.createRadialGradient(start.x, start.y, 0, start.x, start.y, Math.hypot(dx, dy))
+      : t.createLinearGradient(start.x, start.y, pt.x, pt.y)
+    gradient.addColorStop(0, pen.color)
+    gradient.addColorStop(1, pen.gradient)
+    t.fillStyle = gradient
+    t.fillRect(0, 0, w, h)
+  } else if (tool === 'shape') {
     t.clearRect(0, 0, w, h)
     t.lineWidth = pen.size
     t.strokeStyle = pen.color
@@ -256,16 +415,28 @@ function move(pt) {
         0,
         Math.PI * 2,
       )
+    if (pen.shape === 'star' || pen.shape === 'polygon') {
+      const n = pen.shape === 'star' ? 10 : 6
+      for (let j = 0; j < n; j++) {
+        const r = Math.hypot(dx, dy) * (n === 10 && j % 2 ? 0.43 : 1),
+          a = Math.atan2(dy, dx) + (2 * Math.PI * j) / n
+        t.lineTo(start.x + Math.cos(a) * r, start.y + Math.sin(a) * r)
+      }
+      t.closePath()
+    }
     t.stroke()
   } else {
     const b = tool === 'erase' ? 0 : pen.brush
     const dist = length(pt.x - last.x, pt.y - last.y)
     const step = Math.max(
       0.45,
-      pen.size * (b === 7 ? 1.45 : b === 5 ? 0.18 : 0.075) * Math.min(pt.p, last.p),
+      pen.size *
+        ([7, 17, 18].includes(b) ? 1.28 : [5, 11, 14].includes(b) ? 0.19 : 0.075) *
+        Math.min(pt.p, last.p) *
+        (pen.spacing / 100),
     )
-    if (b === 7 && dist < step && last !== pt) return
-    const count = Math.max(1, Math.ceil(dist / step))
+    if ([7, 17, 18].includes(b) && dist < step && last !== pt) return
+    const count = Math.min(2048, Math.max(1, Math.ceil(dist / step)))
     for (let i = 1; i <= count; i++) {
       const f = i / count,
         X = last.x + (pt.x - last.x) * f,
@@ -279,7 +450,17 @@ function move(pt) {
         t.globalAlpha = 0.28
         t.drawImage(base, X - last.x, Y - last.y)
         t.restore()
-      } else stamp(t, { x: X, y: Y, tilt: pt.tilt }, b, r)
+      } else {
+        const xs = [X],
+          ys = [Y]
+        if (pen.wrap && tool === 'brush') {
+          if (X < 2 * r) xs.push(X + w)
+          if (X > w - 2 * r) xs.push(X - w)
+          if (Y < 2 * r) ys.push(Y + h)
+          if (Y > h - 2 * r) ys.push(Y - h)
+        }
+        for (const x of xs) for (const y of ys) stamp(t, { x, y, tilt: pt.tilt }, b, r)
+      }
     }
   }
   stroke.last = pt
@@ -289,11 +470,21 @@ function move(pt) {
   c.globalAlpha = pen.opacity / 100
   c.globalCompositeOperation =
     tool === 'erase' ? 'destination-out' : active().lock ? 'source-atop' : 'source-over'
-  for (const i of [0, 1, 2, 3])
-    if ((pen.mirror & i) === i) {
-      c.setTransform(i & 1 ? -1 : 1, 0, 0, i & 2 ? -1 : 1, i & 1 ? w : 0, i & 2 ? h : 0)
-      c.drawImage(ink, 0, 0)
+  if (tool === 'gradient') c.drawImage(ink, 0, 0)
+  else if (pen.radial > 1) {
+    for (let j = 0; j < pen.radial; j++) {
+      c.save()
+      c.translate(w / 2, h / 2)
+      c.rotate((j * 2 * Math.PI) / pen.radial)
+      c.drawImage(ink, -w / 2, -h / 2)
+      c.restore()
     }
+  } else
+    for (const i of [0, 1, 2, 3])
+      if ((pen.mirror & i) === i) {
+        c.setTransform(i & 1 ? -1 : 1, 0, 0, i & 2 ? -1 : 1, i & 1 ? w : 0, i & 2 ? h : 0)
+        c.drawImage(ink, 0, 0)
+      }
   c.restore()
   render()
 }
@@ -314,6 +505,9 @@ function revert() {
   render()
   grid()
 }
+export function drawing() {
+  return !!stroke
+}
 export function connect({ changed, act, pick, notify, selection }) {
   new ResizeObserver(fit).observe(stage)
   stage.onwheel = (e) => {
@@ -321,6 +515,10 @@ export function connect({ changed, act, pick, notify, selection }) {
     zoom(e.deltaY > 0 ? 0.9 : 1.1)
   }
   stage.onpointerdown = (e) => {
+    if (document.body.classList.contains('playing')) {
+      act('play')
+      return
+    }
     if (doc.busy || !active() || e.button === 2) return
     if (stroke?.stylus && e.pointerType === 'touch') return
     stage.setPointerCapture(e.pointerId)
@@ -392,7 +590,8 @@ export function connect({ changed, act, pick, notify, selection }) {
   stage.onpointerup = (e) => {
     if (!points.delete(e.pointerId) || points.size) return
     if (gesture) {
-      if (!gesture.moved && Date.now() - gesture.time < 270) act(gesture.count === 2 ? 'undo' : 'redo')
+      if (!gesture.moved && Date.now() - gesture.time < 350)
+        act(gesture.count >= 4 ? 'focus' : gesture.count === 2 ? 'undo' : 'redo')
       gesture = null
     } else if (stroke) {
       if (stroke.tool === 'select') {

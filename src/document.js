@@ -85,6 +85,10 @@ export function reset(w, h, name, demo = false) {
     undo: [],
     redo: [],
     background: '#ffffff',
+    frames: [{ hold: 1 }],
+    frame: 0,
+    fps: 12,
+    ping: false,
   })
   art.width = guides.width = w
   art.height = guides.height = h
@@ -107,20 +111,67 @@ export function render() {
       c.restore()
     }
 }
+// Inactive frames stay compressed. The current frame owns the live canvases.
+export function storeFrame(thumbnail = false) {
+  const layers = doc.layers.map(({ c, ...l }, i) => {
+    if (!l.png) l.png = doc.layers[i].png = c.toDataURL()
+    return l
+  })
+  const state = { ...doc.frames[doc.frame], layers, index: doc.index }
+  if (thumbnail || !state.thumb) {
+    const v = canvas(100, 80),
+      k = Math.min(100 / art.width, 80 / art.height)
+    v.getContext('2d').drawImage(
+      art,
+      (100 - art.width * k) / 2,
+      (80 - art.height * k) / 2,
+      art.width * k,
+      art.height * k,
+    )
+    state.thumb = v.toDataURL('image/webp', 0.78)
+  }
+  doc.frames[doc.frame] = state
+  return state
+}
 export function snapshot() {
+  const current = storeFrame()
   return {
-    version: 1,
+    version: doc.frames.length > 1 ? 2 : 1,
     id: doc.id,
     name: doc.name,
     width: art.width,
     height: art.height,
     index: doc.index,
     background: doc.background,
-    layers: doc.layers.map(({ c, ...l }, i) => {
-      if (!l.png) l.png = doc.layers[i].png = c.toDataURL()
-      return l
-    }),
+    layers: current.layers,
+    frame: doc.frame,
+    fps: doc.fps,
+    ping: doc.ping,
+    frames: doc.frames.map((f, i) => (i === doc.frame ? { hold: f.hold, thumb: f.thumb } : f)),
   }
+}
+// Unchanged backgrounds and held layers are common across animation frames.
+// The first entries are the live frame's PNGs, followed by unique inactive images.
+export function projectData() {
+  const data = snapshot()
+  if (data.version === 1) return data
+  const ids = new Map(data.layers.map((l, i) => [l.png, i]))
+  data.images = []
+  data.frames = data.frames.map((f, i) =>
+    i === data.frame
+      ? f
+      : {
+          ...f,
+          layers: f.layers.map(({ png, ...props }) => {
+            if (!ids.has(png)) {
+              ids.set(png, data.layers.length + data.images.length)
+              data.images.push(png)
+            }
+            return { ...props, imageIndex: ids.get(png) }
+          }),
+        },
+  )
+  return data
 }
 export function remember() {
   doc.undo.push(snapshot())
@@ -131,7 +182,7 @@ export async function openDoc(d, clone = false, history = false) {
   const w = d.width,
     h = d.height
   if (
-    d.version !== 1 ||
+    ![1, 2].includes(d.version) ||
     !Number.isInteger(w) ||
     !Number.isInteger(h) ||
     w < 32 ||
@@ -144,6 +195,37 @@ export async function openDoc(d, clone = false, history = false) {
     d.layers.length > maxLayers(w, h)
   )
     throw Error('Proyecto incompatible')
+  if (d.version === 2 && !d.frames) throw Error('Falta la secuencia')
+  const frame = d.frame ?? 0,
+    frames = d.frames ?? [{ hold: 1 }]
+  if (!Array.isArray(frames) || frames.length > 120 || !Number.isInteger(frame) || !frames[frame])
+    throw Error('Secuencia incompatible')
+  const images = Array.isArray(d.images) ? d.layers.map((l) => l.png).concat(d.images) : []
+  const validated = new Set()
+  const checked = frames.map((f, i) => {
+    const raw = i === frame ? d.layers : f.layers
+    if (!Array.isArray(raw) || !raw.length || raw.length > maxLayers(w, h))
+      throw Error('Fotograma incompatible')
+    const layers = raw.map((l) => {
+      const { imageIndex, ...props } = l
+      const png = i !== frame && Number.isInteger(imageIndex) ? images[imageIndex] : props.png
+      if (!validated.has(png)) {
+        if (typeof png !== 'string' || !/^data:image\/png;base64,[a-z0-9+/=]+$/i.test(png))
+          throw Error('Imagen de fotograma incompatible')
+        validated.add(png)
+      }
+      return { ...props, png }
+    })
+    return {
+      hold: Math.min(48, Math.max(1, f.hold | 0)),
+      index: i === frame ? d.index : f.index,
+      layers,
+      thumb:
+        typeof f.thumb === 'string' && /^data:image\/(png|webp);base64,[a-z0-9+/=]+$/i.test(f.thumb)
+          ? f.thumb
+          : null,
+    }
+  })
   if (doc.busy) return
   doc.busy = true
   try {
@@ -174,6 +256,12 @@ export async function openDoc(d, clone = false, history = false) {
       reset(w, h, String(d.name).slice(0, 60) + (clone ? ' · copia' : ''))
       if (!clone) doc.id = d.id
     }
+    Object.assign(doc, {
+      frame,
+      frames: checked,
+      fps: Math.max(1, Math.min(30, d.fps | 0 || 12)),
+      ping: !!d.ping,
+    })
     doc.layers = layers
     doc.index = Math.min(Math.max(0, d.index | 0), layers.length - 1)
     doc.background = /^#[0-9a-f]{6}$/i.test(d.background) ? d.background : null
@@ -192,7 +280,7 @@ export function schedule() {
 export async function saveNow() {
   if (!dirty || doc.busy || !doc.layers.length) return
   clearTimeout(timer)
-  const data = snapshot(),
+  const data = projectData(),
     preview = canvas(210, Math.max(1, Math.round((art.height * 210) / art.width)))
   preview.getContext('2d').drawImage(art, 0, 0, preview.width, preview.height)
   dirty = false

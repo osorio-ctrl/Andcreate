@@ -61,7 +61,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as temp:
         dl.value.save_as(path)
         return path
 
-    page.wait_for_selector("#title button")
+    page.wait_for_selector("#home")
     click("brush")
     click("type:0")
     click("new")
@@ -116,8 +116,9 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as temp:
     inside("part:copy")
     click("more")
     inside("animate")
+    click("export")
     with page.expect_download() as gif:
-        inside("save:gif")
+        inside("save:layerGif")
     assert gif.value.path().read_bytes().startswith(b"GIF")
     click("more")
     inside("guide")
@@ -142,7 +143,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as temp:
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto("http://localhost:" + str(httpd.server_port))
-        page.wait_for_selector("#title button")
+        page.wait_for_selector("#home")
 
         def click(k):
             page.locator('[data-action="' + k + '"]:visible').first.click(timeout=3000)

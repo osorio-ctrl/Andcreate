@@ -2,6 +2,60 @@
 
 Andcreate tiene su propio motor de pintura en Canvas 2D y su propia ilustración de ejemplo. Este repositorio no incluye binarios, código ni recursos de otros editores.
 
+## Krita para Android · 1.1.0
+
+Analicé el [APK oficial de Krita 5.3.5.1 para ARM64](https://download.kde.org/stable/krita/5.3.5/krita-arm64-v8a-5.3.5.1-release-signed.apk) con [REA 7.2.0](https://github.com/morluto/rea). Verifiqué la firma con apksigner. El SHA-256 del archivo fue `9e0596ef145d5bc4185aea09a6704e89caeca5f27bf64aa79b5eb0106df33f34`.
+
+El inventario del paquete y de sus enlaces JNI abarcó 5352 entradas y 375 bibliotecas. Extraje los 14 archivos de motores de pintura que coinciden con el patrón inferior y examiné las cadenas de cada uno. Entre los controles detectados figuran *Hatching Angle*, *Crosshatching*, *Particle Count*, *Spacing* y *Density*. Los nombres de módulos permitieron identificar otros flujos, entre ellos el histograma, la paleta y los filtros. La inspección estática aporta nombres y opciones. Los algoritmos de Andcreate son propios.
+
+| Referencia | Implementación en Andcreate |
+| --- | --- |
+| Pinceles y opciones de trazo | Cerdas, trama, cruzado, partículas, cuadrícula, píxel, acuarela, carboncillo, neón y estrellas. Espaciado, densidad y ángulo según la punta |
+| Presets y utilidades de dibujo | Favoritos, vista previa, sello a partir de una capa, simetría radial y repetición en bordes |
+| Color y geometría | Histograma, extracción de paleta, degradado lineal o radial, estrella y hexágono |
+| Complementos de efectos | Mosaico, póster, semitono, contorno, grano, mapa de color y onda con vista previa y deshacer |
+
+Los módulos de [pintura](../src/paint.js) y [efectos](../src/extras.js) se incluyen en la app. No se ejecutan complementos de Krita ni se importan sus archivos de pinceles o proyectos.
+
+Para reproducir el análisis con la CLI y el proveedor Android configurados, usa una ruta absoluta en `APK` y un directorio temporal vacío.
+
+```sh
+apksigner verify --print-certs "$APK"
+rea inspect-android-package "$APK" --detail complete --json
+rea inspect-android-jni-bindings "$APK" --detail complete --json
+unzip -j "$APK" 'lib/arm64-v8a/lib_krita*paintop*.so'
+for engine in "$PWD"/lib_krita*paintop*.so; do
+  rea inspect-file-strings "$engine" --min-length 6 --encodings utf-8 --detail complete --json > "$engine.json"
+done
+```
+
+Prefijos de evidencia de esta ejecución del inventario `ev_9623ce63064ce3` y `ev_49a931b81b873e`. Para trama y cerdas corresponden `ev_6688f7facb67a8` y `ev_cee576e43305e8`.
+
+## Blender y Grease Pencil · 1.1.0
+
+Elegí [Blender](https://www.blender.org/features/grease-pencil/) por la combinación de dibujo 2D, fotogramas clave, capas, controles de tiempo y previsualización. Comparé las estrellas públicas de GitHub como indicador de interés entre cuatro proyectos gratuitos y de código abierto. Los recuentos cambian y no permiten determinar los usuarios activos ni establecer qué programa es el más completo para todas las técnicas.
+
+| Repositorio | Estrellas al consultar la API |
+| --- | ---: |
+| [Blender](https://github.com/blender/blender) | 24 181 |
+| [OpenToonz](https://github.com/opentoonz/opentoonz) | 8595 |
+| [Synfig](https://github.com/synfig/synfig) | 2580 |
+| [Pencil2D](https://github.com/pencil2d/pencil) | 1994 |
+
+REA inspeccionó el ejecutable Linux de Blender 4.3.2 y cuatro módulos Python compilados a partir de los scripts de interfaz instalados. SHA-256 del ejecutable `0dfe9af0f3e67643ecf15327fa5e14e7315f61d1a81afdcafe76a71b1918e2b4`. Prefijos de evidencia para el ejecutable, Grease Pencil y la hoja de tiempos `ev_d7192375d9c308`, `ev_fe0d5d3f039152` y `ev_3e802fd28f2b15`.
+
+```sh
+rea inspect-artifact "$(command -v blender)" --json
+ui=/usr/share/blender/scripts/startup/bl_ui
+for mod in properties_data_grease_pencil properties_grease_pencil_common space_dopesheet space_time; do
+  python3 -c 'import py_compile,sys; py_compile.compile(sys.argv[1],sys.argv[2],doraise=True)' "$ui/$mod.py" "$mod.pyc"
+  rea inspect-python-pyc "$PWD/$mod.pyc" --detail complete --json > "$mod.pyc.json"
+done
+blender --background --factory-startup --python-expr 'import bpy; print([list(t.bl_rna.properties.keys()) for t in (bpy.types.GreasePencilv3,bpy.types.GreasePencilFrame,bpy.types.GreasePencilLayer)])'
+```
+
+La consulta a Blender en ejecución confirmó propiedades de fotograma, opacidad, colores anterior y posterior e intensidad de papel cebolla. La [línea de tiempo](../src/timeline.js) aplica estas ideas al dibujo de mapa de bits. Cada fotograma tiene su propia pila de capas. La guía superpone los dibujos contiguos en rojo y azul y omite las capas repetidas. Su lienzo está separado del contenido guardado. Se puede ajustar la exposición de cada dibujo, reordenar, reproducir en bucle o de ida y vuelta y exportar en GIF. Quedan fuera la interpolación vectorial, el rigging, la escena 3D y los archivos .blend.
+
 ## Procreate
 
 El [producto oficial](https://procreate.com/procreate) se distribuye en la App Store para iPad. No se dispuso de una instalación de iPadOS ni de un binario de la aplicación. No se emuló Procreate. Con [REA 7.2.0](https://github.com/morluto/rea), una instancia aislada de Chromium y la orden `inspect-web-page --include-accessibility-text` se inventariaron las secciones del [manual web](https://help.procreate.com/procreate/handbook). El inventario enumera las páginas que devolvieron evidencia. Es documentación de las herramientas y los gestos. No acredita que se haya ejecutado o replicado el motor original.
@@ -14,7 +68,7 @@ El [producto oficial](https://procreate.com/procreate) se distribuye en la App S
 | Texto, guías y formas | Texto rasterizado, cuadrícula, simetrías, líneas, rectángulos y elipses |
 | Selección y transformación | Lazo, rectángulo y elipse. Copiar, cortar, trasladar, rotar y escalar |
 | Ajustes | Brillo, contraste, saturación, tono, inversión y desenfoque |
-| Animación | Una capa visible por fotograma, reproducción y GIF |
+| Animación | La exportación por capas de la versión 1.0 sigue disponible junto a la nueva línea de tiempo |
 | Otras secciones | Sin pintura 3D, asistente de páginas, deformación avanzada ni editor completo de pinceles |
 
 ## ibis Paint X

@@ -5,6 +5,8 @@ import android.util.AtomicFile;
 import android.view.*;
 import android.widget.*;
 import java.io.*;
+import java.util.ArrayList;
+import android.app.AlertDialog;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 
@@ -13,9 +15,21 @@ final class QuickSketch extends View {
     private final Studio host;
     private final Paint brush = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF area = new RectF();
-    private final AtomicFile file;
-    private final Bitmap paper;
-    private final Canvas ink;
+    private final ArrayList<Bitmap> frames = new ArrayList<>();
+    private int index;
+    private boolean onion=true,playing;
+    private Button counter,play;
+    private LinearLayout colors,controls,strip;
+    private SeekBar size;
+    private final Runnable tick = new Runnable(){
+        public void run(){
+            if(!playing)return;
+            select((index+1)%frames.size());
+            postDelayed(this,167);
+        }
+    };
+    private Bitmap paper;
+    private Canvas ink;
     private Bitmap previous;
     private float x, y;
     private boolean drawing;
@@ -25,19 +39,92 @@ final class QuickSketch extends View {
         super(context);
         host = context;
         setBackgroundColor(0xff14151d);
-        file = new AtomicFile(new File(context.getFilesDir(), "boceto.png"));
-        Bitmap existing = null;
-        try (InputStream input = file.openRead()) { existing = BitmapFactory.decodeStream(input); }
-        catch (IOException ignored) {}
-        paper = existing == null ? Bitmap.createBitmap(1080,1350,Bitmap.Config.ARGB_8888)
-            : existing.copy(Bitmap.Config.ARGB_8888,true);
-        ink = new Canvas(paper);
-        if (existing == null) ink.drawColor(Color.WHITE);
+        for(int i=0;i<12;i++){
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inPreferredConfig=Bitmap.Config.RGB_565;
+            opts.inMutable=true;
+            try(InputStream input=file(i).openRead()){
+                Bitmap b=BitmapFactory.decodeStream(input,null,opts);
+                if(b==null) break;
+                frames.add(b);
+            }catch(IOException e){break;}
+        }
+        if(frames.isEmpty())frames.add(blank());
+        paper=frames.get(0);
+        ink=new Canvas(paper);
         brush.setStrokeCap(Paint.Cap.ROUND);
         brush.setStrokeWidth(11);
         brush.setColor(0xff24213d);
     }
 
+    private AtomicFile file(int n){
+        return new AtomicFile(new File(host.getFilesDir(),n==0?"boceto.png":"boceto"+n+".png"));
+    }
+    private Bitmap blank(){
+        Bitmap b=Bitmap.createBitmap(1080,1350,Bitmap.Config.RGB_565);
+        b.eraseColor(Color.WHITE);
+        return b;
+    }
+    private void select(int n){
+        index=n;paper=frames.get(n);ink=new Canvas(paper);
+        counter.setText((n+1)+" / "+frames.size());
+        previous=null;invalidate();
+    }
+    private void append(boolean duplicate){
+        pause();
+        if(frames.size()==12){Toast.makeText(host,"Máximo de 12 fotogramas en modo básico",Toast.LENGTH_SHORT).show();return;}
+        frames.add(duplicate?paper.copy(Bitmap.Config.RGB_565,true):blank());
+        select(frames.size()-1);save();
+    }
+    private void pause(){
+        playing=false;removeCallbacks(tick);
+        if(play!=null)play.setText("▶");
+        invalidate();
+    }
+    private void exportGif(){
+        pause();
+        SketchGif gif=new SketchGif(384,480);
+        int[] pixels=new int[384*480];
+        for(Bitmap b:frames){
+            Bitmap scaled=Bitmap.createScaledBitmap(b,384,480,true);
+            scaled.getPixels(pixels,0,384,0,0,384,480);
+            gif.frame(pixels,17);
+            scaled.recycle();
+        }
+        host.saveBytes("Boceto.gif","image/gif",gif.finish());
+    }
+    private void frameMenu(){
+        pause();
+        new AlertDialog.Builder(host).setTitle("Boceto · 6 fps")
+            .setItems(new String[]{"Duplicar al final",onion?"Ocultar guía":"Mostrar guía","Quitar último","Exportar GIF","Abrir editor"},(d,n)->{
+                if(n==0)append(true);
+                if(n==1){onion=!onion;invalidate();}
+                if(n==2&&frames.size()>1)new AlertDialog.Builder(host)
+                    .setMessage("¿Quitar el último fotograma?").setNegativeButton("Cancelar",null)
+                    .setPositiveButton("Quitar",(dlg,ok)->{
+                        int end=frames.size()-1;
+                        frames.remove(end);
+                        select(Math.min(index,end-1));
+                        writes.execute(()->file(end).delete());
+                    }).show();
+                if(n==3)exportGif();
+                if(n==4)host.recreate();
+            }).show();
+    }
+    private Button symbol(String sign,String description,OnClickListener action){
+        Button b=button(sign,action);
+        b.setContentDescription(description);
+        b.setTextSize(20);
+        b.setBackgroundColor(0xff191a21);
+        return b;
+    }
+    @Override protected void onDetachedFromWindow(){
+        pause();super.onDetachedFromWindow();
+    }
+    @Override protected void onWindowVisibilityChanged(int visibility){
+        super.onWindowVisibilityChanged(visibility);
+        if(visibility!=VISIBLE && tick!=null)pause();
+    }
     private Button button(String text, OnClickListener action) {
         Button b = new Button(host);
         b.setAllCaps(false);
@@ -55,21 +142,50 @@ final class QuickSketch extends View {
         layout.setBackgroundColor(0xff191a21);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setFitsSystemWindows(true);
-        TextView title = new TextView(host);
-        title.setText("Andcreate  ·  Boceto básico\nWebView se cerró. Puedes dibujar aquí o volver al editor. Tu último guardado sigue en la galería.");
-        title.setPadding(24,18,24,18);
-        title.setTextColor(Color.WHITE);
-        layout.addView(title);
+        LinearLayout top=new LinearLayout(host);
+        Button name=button("Boceto",v->frameMenu());
+        name.setTextColor(0xffff977c);
+        top.addView(name);
+        top.addView(symbol("↶","Deshacer",v->{
+            if(previous==null||playing)return;
+            Bitmap tmp=paper.copy(Bitmap.Config.RGB_565,false);
+            ink.drawBitmap(previous,0,0,null);
+            previous=tmp;save();
+        }));
+        top.addView(symbol("⛶","Solo lienzo",v->{
+            int state=colors.getVisibility()==VISIBLE?GONE:VISIBLE;
+            colors.setVisibility(state);controls.setVisibility(state);
+            strip.setVisibility(state);size.setVisibility(state);
+        }));
+        top.addView(button("Editor",v->host.recreate()));
+        top.addView(symbol("⋯","Opciones",v->frameMenu()));
+        layout.addView(top,new LinearLayout.LayoutParams(-1,dp(44)));
         layout.addView(this,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout colors = new LinearLayout(host);
+        strip=new LinearLayout(host);
+        play=symbol("▶","Reproducir o pausar",v->{
+            if(playing){pause();return;}
+            if(frames.size()==1){Toast.makeText(host,"Añade otro fotograma con +",Toast.LENGTH_SHORT).show();return;}
+            playing=true;play.setText("Ⅱ");tick.run();
+        });
+        strip.addView(play);
+        strip.addView(symbol("‹","Anterior",v->{pause();select((index+frames.size()-1)%frames.size());}));
+        counter=button("",v->frameMenu());
+        strip.addView(counter);
+        strip.addView(symbol("›","Siguiente",v->{pause();select((index+1)%frames.size());}));
+        strip.addView(symbol("+","Fotograma al final",v->append(false)));
+        layout.addView(strip,new LinearLayout.LayoutParams(-1,dp(44)));
+        select(0);
+        colors = new LinearLayout(host);
         for (int color : new int[]{0xff24213d,0xfffb795f,0xfff7c558,0xff4aa888,0xff376fc2,0xff865ed6,0xffffffff}) {
             Button b = button("●", v -> brush.setColor(color));
+            b.setBackgroundColor(0xff252630);
+            b.setContentDescription(color==Color.WHITE?"Borrador":String.format("#%06X",color&0xffffff));
             b.setTextColor(color);
             b.setTextSize(28);
             colors.addView(b);
         }
-        layout.addView(colors,new LinearLayout.LayoutParams(-1,dp(50)));
-        SeekBar size = new SeekBar(host);
+        layout.addView(colors,new LinearLayout.LayoutParams(-1,dp(42)));
+        size = new SeekBar(host);
         size.setMax(119);size.setProgress(10);
         size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar bar,int value,boolean user) { brush.setStrokeWidth(value+1); }
@@ -77,29 +193,26 @@ final class QuickSketch extends View {
             public void onStopTrackingTouch(SeekBar bar) {}
         });
         layout.addView(size,new LinearLayout.LayoutParams(-1,dp(40)));
-        LinearLayout controls = new LinearLayout(host);
-        controls.addView(button("Deshacer",v -> {
-            if (previous == null) return;
-            Bitmap tmp = paper.copy(Bitmap.Config.ARGB_8888,false);
-            ink.drawBitmap(previous,0,0,null);
-            previous=tmp; save();
-        }));
+        controls = new LinearLayout(host);
+        controls.addView(button("Guía",v->{onion=!onion;invalidate();}));
+        controls.addView(button("GIF",v->exportGif()));
         controls.addView(button("Limpiar",v -> {
-            previous=paper.copy(Bitmap.Config.ARGB_8888,false);ink.drawColor(Color.WHITE);save();
+            pause();previous=paper.copy(Bitmap.Config.RGB_565,false);ink.drawColor(Color.WHITE);save();
         }));
         controls.addView(button("PNG",v -> {
             ByteArrayOutputStream data = new ByteArrayOutputStream();
             paper.compress(Bitmap.CompressFormat.PNG,100,data);
             host.saveBytes("Boceto.png","image/png",data.toByteArray());
         }));
-        controls.addView(button("Editor",v -> host.recreate()));
-        layout.addView(controls,new LinearLayout.LayoutParams(-1,dp(54)));
+
+        layout.addView(controls,new LinearLayout.LayoutParams(-1,dp(44)));
         host.setContentView(layout);
     }
     private int dp(int value){ return Math.round(value*getResources().getDisplayMetrics().density); }
     private void save(){
         invalidate();
-        Bitmap frozen=paper.copy(Bitmap.Config.ARGB_8888,false);
+        AtomicFile file=file(index);
+        Bitmap frozen=paper.copy(Bitmap.Config.RGB_565,false);
         writes.execute(() -> {
             FileOutputStream out=null;
             try {
@@ -117,13 +230,25 @@ final class QuickSketch extends View {
         float cx=getWidth()/2f,cy=getHeight()/2f;
         area.set(cx-540*k,cy-675*k,cx+540*k,cy+675*k);
         screen.drawBitmap(paper,null,area,null);
+        if(!playing&&onion&&index>0){
+            Paint ghost=new Paint(Paint.ANTI_ALIAS_FLAG);
+            // Use inverse luminance as coverage so white paper stays transparent.
+            ghost.setColorFilter(new ColorMatrixColorFilter(new float[]{
+                0,0,0,0,234,
+                0,0,0,0,73,
+                0,0,0,0,106,
+                -.12f,-.24f,-.04f,0,102
+            }));
+            screen.drawBitmap(frames.get(index-1),null,area,ghost);
+        }
     }
     @Override public boolean onTouchEvent(MotionEvent e) {
+        if(playing){pause();return true;}
         int action=e.getActionMasked();
         float nx=(e.getX()-area.left)*1080/area.width(),ny=(e.getY()-area.top)*1350/area.height();
         if(action==MotionEvent.ACTION_DOWN) {
             if(!area.contains(e.getX(),e.getY()))return false;
-            previous=paper.copy(Bitmap.Config.ARGB_8888,false);
+            previous=paper.copy(Bitmap.Config.RGB_565,false);
             x=nx;y=ny;drawing=true;ink.drawPoint(x,y,brush);
         }
         if(!drawing)return false;

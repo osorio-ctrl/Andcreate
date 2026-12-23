@@ -1,5 +1,31 @@
 import { colorControls } from './colors.js'
-import { GIFEncoder, quantize, applyPalette } from 'gifenc'
+import {
+  setupTimeline,
+  timeline,
+  resetTimeline,
+  timeAction,
+  timelineSlider,
+  isExpanded,
+  isPlaying,
+  stop,
+  encodeAnimation,
+} from './timeline.js'
+import { effects, processImage, analyze } from './extras.js'
+import {
+  Scan,
+  Minimize,
+  Clapperboard,
+  ChartColumn,
+  PaintRoller,
+  SwatchBook,
+  Stamp,
+  Sun,
+  Settings2,
+  Star,
+  Hexagon,
+  Wallpaper,
+  ArrowLeft,
+} from 'lucide'
 import {
   createElement,
   Brush,
@@ -68,6 +94,8 @@ import {
   add,
   reset,
   snapshot,
+  projectData,
+  storeFrame,
   remember,
   openDoc,
   render,
@@ -75,7 +103,7 @@ import {
   saveNow,
   modes,
 } from './document.js'
-import { connect, fit, pen, grid, zoom, brushes, sample } from './paint.js'
+import { makeTip, restoreTip, connect, fit, pen, grid, zoom, brushes, sample, drawing } from './paint.js'
 import * as cloud from './cloud.js'
 
 const icon = (node, size = 20) =>
@@ -104,7 +132,7 @@ const bar = (key, text, value, max = 100, suffix = '%', min = 1) =>
   '<label class="bar">' +
   text +
   '<input type="range" aria-label="' +
-  key +
+  safe(key === 'size' ? 'Tamaño del pincel' : key === 'opacity' ? 'Opacidad del pincel' : text) +
   '" id="' +
   key +
   '" min="' +
@@ -162,8 +190,7 @@ let panel = '',
   files = [],
   backups = [],
   user,
-  callback,
-  animation
+  callback
 function notify(text) {
   $('notice').textContent = text
   $('notice').hidden = false
@@ -179,13 +206,9 @@ function close() {
   panel = ''
   $('overlay').hidden = true
   $('inside').replaceChildren()
-  if (animation) {
-    clearInterval(animation)
-    animation = null
-    render()
-  }
 }
 function show(id, title, html) {
+  $('overlay').dataset.panel = id
   panel = id
   $('heading').innerHTML = '<h3>' + safe(title) + '</h3>' + ib('close', X, 'Cerrar')
   $('inside').innerHTML = html
@@ -267,7 +290,11 @@ function tools() {
     ['brush', Brush, 'Pincel'],
     ['smudge', Hand, 'Difuminar'],
     ['erase', Eraser, 'Borrador'],
-    ['fill', PaintBucket, 'Relleno'],
+    [
+      pen.tool === 'gradient' ? 'gradient' : 'fill',
+      pen.tool === 'gradient' ? PaintRoller : PaintBucket,
+      pen.tool === 'gradient' ? 'Degradado' : 'Relleno',
+    ],
     ['picker', Pipette, 'Cuentagotas', true],
     ['shape', Shapes, 'Formas', true],
     ['move', Move, 'Mover capa', true],
@@ -282,7 +309,12 @@ function tools() {
     pen.color +
     '"></span></button>' +
     ib('layers', Layers, 'Capas') +
-    ib('more', Ellipsis, 'Más herramientas')
+    ib(
+      'more',
+      Ellipsis,
+      'Más herramientas',
+      ['shape', 'move', 'select', 'picker'].includes(pen.tool) ? 'on' : '',
+    )
   $('colors').innerHTML = colors()
   $('stack').innerHTML = layers()
   $('title').innerHTML =
@@ -294,25 +326,30 @@ function tools() {
   $('top').innerHTML =
     ib('undo', Undo2, 'Deshacer') +
     ib('redo', Redo2, 'Rehacer') +
+    ib('animate', Clapperboard, 'Animación', isExpanded() ? 'on' : '') +
+    ib('focus', Scan, 'Solo lienzo') +
     ib('cloud', Cloud, 'Nube') +
     btn('export', Download, 'Exportar', 'primary')
   for (const op of ['undo', 'redo'])
     document.querySelector('[data-action=' + op + ']').disabled = !doc[op].length
+  timeline()
   if (panel === 'layers') showLayers()
 }
 function controls() {
   $('controls').innerHTML =
     bar('size', icon(PenTool, 16), pen.size, 250, ' px') + bar('opacity', icon(Blend, 17), pen.opacity)
   $('zoom').innerHTML = ib('out', Minus, 'Alejar') + '<span></span>' + ib('in', Plus, 'Acercar')
-  $('fit').innerHTML = ib('fit', Maximize, 'Ajustar al lienzo') + ib('new', Plus, 'Nuevo lienzo')
+  $('fit').innerHTML = ib('fit', Maximize, 'Encuadrar') + ib('new', Plus, 'Nuevo lienzo')
+  $('return').innerHTML = ib('focus', Minimize, 'Mostrar herramientas')
 }
 function changed() {
   render()
-  snapshot()
+  storeFrame(true)
   schedule()
   tools()
 }
 function ready() {
+  resetTimeline()
   close()
   changed()
   controls()
@@ -353,27 +390,121 @@ function options() {
       btn('delete', Trash2, 'Eliminar capa', 'danger'),
   )
 }
+let favorites = JSON.parse(localStorage.getItem('favorites') || '[]')
 function brushMenu() {
   show(
     'brush',
     'Pinceles',
-    brushes
-      .map(
-        (name, i) =>
-          '<button data-action="type:' +
-          i +
-          '" class="' +
-          (i === pen.brush ? 'on' : '') +
-          '"><span class="grow">' +
-          name +
-          '</span><canvas width="200" height="44" style="width:50%;height:37px"></canvas></button>',
-      )
-      .join('') +
-      bar('smooth', 'Estabilización', pen.smooth, 95, '%', 0) +
-      btn('pressure', PenTool, 'Presión del lápiz', pen.pressure ? 'on' : '') +
-      btn('onlyPen', MousePointer2, 'Dibujar solo con lápiz', pen.onlyPen ? 'on' : ''),
+    row(btn('precision', Settings2, 'Ajustes'), btn('makeTip', Stamp, 'Crear sello')) +
+      '<div class="brushList">' +
+      brushes
+        .map(
+          (name, i) =>
+            '<div class="brushCell ' +
+            (i === pen.brush ? 'selected' : '') +
+            '"><button data-action="type:' +
+            i +
+            '" aria-label="' +
+            name +
+            '"><canvas width="200" height="44"></canvas>' +
+            name +
+            '</button>' +
+            ib('favorite:' + i, Star, 'Favorito · ' + name, favorites.includes(i) ? 'starred' : '') +
+            '</div>',
+        )
+        .join('') +
+      '</div>',
   )
-  $('inside').querySelectorAll('canvas').forEach(sample)
+  $('inside')
+    .querySelectorAll('canvas')
+    .forEach((el, i) => {
+      sample(el, i)
+      if (favorites.includes(i)) el.closest('.brushCell').style.order = -1
+    })
+}
+function precision() {
+  show(
+    'precision',
+    brushes[pen.brush],
+    bar('smooth', 'Suavizar', pen.smooth, 95, '%', 0) +
+      bar('spacing', 'Espaciado', pen.spacing, 350, '%', 10) +
+      bar('density', 'Densidad', pen.density) +
+      bar('tipAngle', 'Ángulo de trama', pen.tipAngle, 180, '°', 0) +
+      btn('pressure', PenTool, 'Presión', pen.pressure ? 'on' : '') +
+      btn('onlyPen', MousePointer2, 'Solo lápiz', pen.onlyPen ? 'on' : '') +
+      btn('wrap', Wallpaper, 'Repetir en bordes', pen.wrap ? 'on' : '') +
+      btn('brushMenu', ArrowLeft, 'Pinceles'),
+  )
+}
+function focusMode() {
+  close()
+  const zen = document.body.classList.toggle('zen')
+  if (window.Android?.focusMode) Android.focusMode(zen)
+  requestAnimationFrame(fit)
+}
+let effect = 'pixel'
+function effectsPanel() {
+  show(
+    'effects',
+    'Efectos',
+    '<canvas id="preview"></canvas><div class="effects">' +
+      Object.entries(effects)
+        .map(([k, label]) => btn('effect:' + k, null, label, k === effect ? 'on' : ''))
+        .join('') +
+      '</div>' +
+      bar('amount', 'Intensidad', 45) +
+      btn('commitEffect', Check, 'Aplicar', 'primary'),
+  )
+  previewEffect()
+}
+function filtered(source, ratio) {
+  return processImage(source, effect, Number($('amount').value), [pen.color, pen.gradient], ratio)
+}
+function previewEffect() {
+  const v = $('preview'),
+    k = Math.min(1, 420 / Math.max(art.width, art.height))
+  v.width = Math.round(art.width * k)
+  v.height = Math.round(art.height * k)
+  const c = v.getContext('2d')
+  c.drawImage(active().c, 0, 0, v.width, v.height)
+  const out = filtered(v, k)
+  c.clearRect(0, 0, v.width, v.height)
+  c.drawImage(out, 0, 0)
+}
+function extract() {
+  const { hist, colors } = analyze()
+  show(
+    'extract',
+    'Color del lienzo',
+    '<div class="hist">' +
+      [...hist]
+        .map(
+          (n, i) =>
+            '<i style="height:' +
+            Math.round(100 * Math.sqrt(n / Math.max(1, ...hist))) +
+            '%;background:hsl(0,0%,' +
+            (24 + i) +
+            '%)"></i>',
+        )
+        .join('') +
+      '</div><div class="palette">' +
+      colors
+        .map(
+          (v) =>
+            '<button aria-label="' +
+            v +
+            '" data-action="pick:' +
+            v +
+            '" style="background:' +
+            v +
+            '"></button>',
+        )
+        .join('') +
+      '</div>' +
+      (colors.length
+        ? btn('keepPalette', SwatchBook, 'Guardar paleta', 'primary')
+        : '<p>Lienzo vacío</p>'),
+  )
 }
 async function gallery() {
   await saveNow()
@@ -406,7 +537,7 @@ async function gallery() {
         .join('') +
       '</div>' +
       '<p>Los dibujos se guardan en este dispositivo. Exporta el proyecto o sube una copia antes de desinstalar.</p>' +
-      btn('update', RefreshCw, 'Buscar actualizaciones · 1.0.1'),
+      btn('update', RefreshCw, 'Buscar actualizaciones · 1.1.0'),
   )
 }
 function create() {
@@ -419,62 +550,49 @@ function create() {
         '<label>Alto (px)' + input('height', 1350, 'Alto', 'number') + '</label>',
       ) +
       row(...['1080×1080', '1080×1920', '1920×1080'].map((v) => btn('preset:' + v, null, v))) +
-      '<p>Elige el tamaño y empieza a dibujar sobre un fondo blanco o transparente.</p>' +
       btn('white', FilePlus, 'Crear lienzo', 'primary') +
       btn('transparent', Grid2X2, 'Crear transparente') +
       btn('demo', GalleryHorizontal, 'Abrir ejemplo editable'),
   )
 }
 function more() {
+  const entries = [
+    ['picker', Pipette, 'Muestra'],
+    ['fill', PaintBucket, 'Relleno'],
+    ['move', Move, 'Mover'],
+    ['shape', Shapes, 'Formas'],
+    ['brushMenu', Paintbrush, 'Pinceles'],
+    ['text', Type, 'Texto'],
+    ['image', ImagePlus, 'Imagen'],
+    ['selection', SquareDashed, 'Selección'],
+    ['transform', Focus, 'Transformar'],
+    ['gradient', PaintRoller, 'Degradado'],
+    ['filters', Sun, 'Ajustes'],
+    ['effects', Sparkles, 'Efectos'],
+    ['extract', ChartColumn, 'Paleta'],
+    ['guide', Grid2X2, 'Guías'],
+    ['animate', Clapperboard, 'Animación'],
+    ['options', Layers, 'Capa'],
+    ['cloud', Cloud, 'Nube'],
+    ['help', HelpCircle, 'Ayuda'],
+  ]
   show(
     'more',
     'Herramientas',
-    row(btn('picker', Pipette, 'Muestra'), btn('move', Move, 'Mover'), btn('shape', Shapes, 'Formas')) +
-      btn('brushMenu', Paintbrush, 'Pinceles y precisión') +
-      btn('text', Type, 'Añadir texto') +
-      btn('image', ImagePlus, 'Importar imagen como capa') +
-      btn('selection', SquareDashed, 'Seleccionar y recortar') +
-      btn('transform', Focus, 'Transformar capa') +
-      btn('filters', Sparkles, 'Ajustes de color y desenfoque') +
-      btn('guide', Grid2X2, 'Cuadrícula y simetría') +
-      btn('animate', Film, 'Animación por capas') +
-      btn('options', Layers, 'Editar capa activa') +
-      btn('gallery', FolderOpen, 'Galería y proyectos') +
-      btn('help', HelpCircle, 'Gestos y ayuda'),
+    '<div class="toolGrid">' + entries.map((v) => btn(...v)).join('') + '</div>',
   )
 }
-async function encodeAnimation() {
-  const gif = GIFEncoder()
-  const ratio = Math.min(1, 1080 / Math.max(art.width, art.height))
-  const w = Math.round(art.width * ratio),
-    h = Math.round(art.height * ratio)
-  const ctx = canvas(w, h).getContext('2d', { willReadFrequently: true }),
-    delay = 1000 / Number($('fps').value)
-  const frames = doc.layers.filter((layer) => layer.visible)
-  notify('Preparando GIF…')
-  for (const f of frames) {
-    ctx.globalAlpha = 1
-    ctx.fillStyle = doc.background || '#21222c'
-    ctx.fillRect(0, 0, w, h)
-    ctx.globalAlpha = f.alpha
-    ctx.drawImage(f.c, 0, 0, w, h)
-    const pixels = ctx.getImageData(0, 0, w, h).data
-    const palette = quantize(pixels, 256)
-    gif.writeFrame(applyPalette(pixels, palette), w, h, { palette, delay })
-    await new Promise((resolve) => setTimeout(resolve, 4))
-  }
-  gif.finish()
-  return new Blob([gif.bytes()], { type: 'image/gif' })
-}
 async function exportFile(format) {
+  const byLayer = format === 'layerGif'
+  if (byLayer) format = 'gif'
   const project = format === 'andcreate'
   const mime = format === 'gif' ? 'image/gif' : project ? 'application/json' : 'image/' + format
   const name = doc.name.replace(/[^a-zA-Z0-9áéíóúñ _-]/gi, '_') + '.' + format
   const blob =
     format === 'gif'
-      ? await encodeAnimation()
+      ? await encodeAnimation(byLayer)
       : project
-        ? new Blob([JSON.stringify(snapshot())], { type: mime })
+        ? new Blob([JSON.stringify(projectData())], { type: mime })
         : await new Promise((ok) => art.toBlob(ok, mime, 0.97))
   if (!blob) throw Error('No se pudo exportar')
   if (window.Android) {
@@ -578,7 +696,7 @@ function selection(path) {
   )
 }
 async function act(action) {
-  if (doc.busy) return
+  if (doc.busy || drawing()) return
   try {
     const [k, v] = action.split(':'),
       i = Number(v),
@@ -586,6 +704,23 @@ async function act(action) {
       a = doc.index,
       w = art.width,
       h = art.height
+    if (isPlaying() && k !== 'play') stop()
+    if (
+      [
+        'animate',
+        'frame',
+        'blank',
+        'play',
+        'onion',
+        'sequenceOptions',
+        'duplicateFrame',
+        'removeFrame',
+        'earlier',
+        'later',
+        'ping',
+      ].includes(k)
+    )
+      return await timeAction(k, i)
     if (['brush', 'smudge', 'erase', 'fill', 'picker', 'move', 'shape'].includes(k)) {
       if (k === 'brush' && pen.tool === k) return brushMenu()
       if (k === 'shape')
@@ -594,6 +729,8 @@ async function act(action) {
           'Forma',
           btn('form:line', PenTool, 'Línea') +
             btn('form:rect', SquareDashed, 'Rectángulo') +
+            btn('form:polygon', Hexagon, 'Hexágono') +
+            btn('form:star', Star, 'Estrella') +
             btn('form:ellipse', Shapes, 'Elipse'),
         )
       if (k === 'fill' && pen.tool === 'fill')
@@ -632,10 +769,76 @@ async function act(action) {
         close()
         tools()
         return
+      case 'gradient':
+        return show(
+          'gradient',
+          'Degradado',
+          row(
+            input('fromColor', pen.color, 'Inicio', 'color'),
+            input('toColor', pen.gradient, 'Fin', 'color'),
+          ) + row(btn('grad:line', PenTool, 'Lineal'), btn('grad:circle', Sun, 'Radial')),
+        )
+      case 'grad':
+        pen.color = $('fromColor').value
+        pen.gradient = $('toColor').value
+        pen.radialFill = v === 'circle'
+        pen.tool = 'gradient'
+        close()
+        tools()
+        return
+      case 'makeTip':
+        return ask(
+          brushes.length > 18
+            ? '¿Reemplazar Mi sello con la silueta de esta capa?'
+            : '¿Usar la silueta de la capa activa como sello?',
+          () => {
+            makeTip()
+            tools()
+            notify('Mi sello guardado')
+          },
+        )
+      case 'precision':
+        return precision()
+      case 'favorite': {
+        const pos = $('inside').scrollTop
+        favorites = favorites.includes(i) ? favorites.filter((n) => n !== i) : [i, ...favorites]
+        localStorage.setItem('favorites', JSON.stringify(favorites))
+        brushMenu()
+        $('inside').scrollTop = pos
+        return
+      }
+      case 'focus':
+        return focusMode()
+      case 'extract':
+        return extract()
+      case 'keepPalette': {
+        const { colors } = analyze()
+        palette.splice(0, colors.length, ...colors)
+        localStorage.setItem('savedPalette', JSON.stringify(palette))
+        close()
+        tools()
+        return
+      }
+      case 'effects':
+        return effectsPanel()
+      case 'effect':
+        effect = v
+        for (const button of document.querySelectorAll('.effects button'))
+          button.classList.toggle('on', button.dataset.action === action)
+        previewEffect()
+        return
+      case 'commitEffect':
+        remember()
+        l.c = filtered(l.c, 1)
+        l.png = null
+        close()
+        changed()
+        return
+      case 'wrap':
       case 'pressure':
       case 'onlyPen':
         pen[k] = !pen[k]
-        return brushMenu()
+        return precision()
       case 'in':
         return zoom(1.25)
       case 'out':
@@ -767,7 +970,9 @@ async function act(action) {
         return show(
           'export',
           'Exportar',
-          btn('save:png', FileImage, 'PNG · imagen sin pérdida') +
+          (doc.frames.length > 1 ? btn('save:gif', Film, 'GIF · animación', 'primary') : '') +
+            btn('save:layerGif', Layers, 'GIF · por capas') +
+            btn('save:png', FileImage, 'PNG · imagen sin pérdida') +
             btn('save:jpeg', FileImage, 'JPEG · imagen ligera') +
             btn('save:andcreate', Save, 'Proyecto .andcreate · con capas') +
             btn('cloud', CloudUpload, 'Guardar en la nube'),
@@ -790,7 +995,7 @@ async function act(action) {
         return await cloudPanel()
       case 'backup':
         notify('Subiendo…')
-        await cloud.upload(snapshot())
+        await cloud.upload(projectData())
         notify('Copia guardada')
         return await cloudPanel()
       case 'restore':
@@ -806,8 +1011,8 @@ async function act(action) {
       case 'help':
         return show(
           'help',
-          'Andcreate · 1.0.1',
-          '<p>Un dedo o lápiz para dibujar. Usa dos dedos para ampliar, girar y desplazar. Un toque con dos dedos deshace y con tres rehace. El icono de encuadre restaura la vista.</p><p>Toca el pincel activo para cambiar la punta. Los deslizadores controlan tamaño y opacidad. Toca dos veces el cubo para ajustar la tolerancia.</p><p>Abre la galería con el título. El guardado local es automático. La nube usa copias manuales.</p>' +
+          'Andcreate · 1.1.0',
+          '<p>Dibuja con un dedo o lápiz. Usa dos dedos para ampliar, girar y mover. Toca con dos para deshacer o con tres para rehacer.</p><p>Toca el pincel activo para cambiar la punta. La claqueta abre la animación. Pulsa + en la tira para añadir un fotograma.</p><p>Toca con cuatro dedos para ocultar o mostrar los controles. La A abre la galería. El guardado local es automático.</p>' +
             btn('update', RefreshCw, 'Buscar actualizaciones'),
         )
       case 'text':
@@ -863,8 +1068,11 @@ async function act(action) {
           'Guías',
           btn('grid', Grid2X2, 'Cuadrícula', pen.grid ? 'on' : '') +
             '<p>Simetría de pincel y formas</p>' +
+            btn('radial', Sun, 'Radial × 6', pen.radial ? 'on' : '') +
             ['Sin simetría', 'Vertical', 'Horizontal', 'Cuadrantes']
-              .map((n, j) => btn('mirror:' + j, FlipHorizontal2, n, j === pen.mirror ? 'on' : ''))
+              .map((n, j) =>
+                btn('mirror:' + j, FlipHorizontal2, n, !pen.radial && j === pen.mirror ? 'on' : ''),
+              )
               .join(''),
         )
       case 'grid':
@@ -872,39 +1080,13 @@ async function act(action) {
         grid()
         close()
         return
+      case 'radial':
       case 'mirror':
-        pen.mirror = i
+        pen.radial = k === 'radial' ? 6 : 0
+        pen.mirror = k === 'radial' ? 0 : i
         grid()
         close()
         return
-      case 'animate': {
-        const frames = doc.layers.filter((q) => q.visible)
-        if (!frames.length) throw Error('Activa una capa')
-        show(
-          'animate',
-          'Animación · una capa por cuadro',
-          '<canvas id="player" style="width:100%;height:42vh;object-fit:contain"></canvas>' +
-            bar('fps', 'Velocidad', 6, 24, ' fps') +
-            btn('save:gif', Download, 'Exportar GIF · hasta 1080 px', 'primary'),
-        )
-        const player = $('player')
-        player.width = w
-        player.height = h
-        const c = player.getContext('2d')
-        let j = 0,
-          last = 0
-        animation = setInterval(() => {
-          if (Date.now() - last < 1000 / +$('fps').value) return
-          last = Date.now()
-          c.globalAlpha = 1
-          c.fillStyle = doc.background || '#21222c'
-          c.fillRect(0, 0, w, h)
-          const f = frames[j++ % frames.length]
-          c.globalAlpha = f.alpha
-          c.drawImage(f.c, 0, 0)
-        }, 16)
-        return
-      }
     }
     if (
       ((k === 'down' || k === 'merge' || k === 'mask') && a === 0) ||
@@ -1066,7 +1248,13 @@ document.oninput = (e) => {
   if (el.type === 'range' && el.id !== 'hueStrip') {
     el.style.setProperty('--p', (100 * (el.value - el.min)) / (el.max - el.min) + '%')
     el.nextElementSibling.textContent = el.value + el.nextElementSibling.dataset.unit
-    if (Object.hasOwn(pen, el.id)) pen[el.id] = Number(el.value)
+    if (Object.hasOwn(pen, el.id)) {
+      pen[el.id] = Number(el.value)
+      if (['smooth', 'spacing', 'tipAngle', 'density'].includes(el.id))
+        localStorage.setItem('brush.' + el.id, el.value)
+    }
+    if (el.id === 'amount') previewEffect()
+    timelineSlider(el)
   }
   if (el.id === 'wheel') colorControls(el.value)
   if (el.id === 'hex' && /^#[0-9a-f]{6}$/i.test(el.value)) colorControls(el.value)
@@ -1076,13 +1264,32 @@ $('file').onchange = (e) => {
   e.target.value = ''
 }
 document.onkeydown = (e) => {
-  if (e.key === 'Escape') close()
+  if (e.key === 'Escape') {
+    window.goBack()
+    return
+  }
+  if (!panel && e.code === 'KeyF' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat) {
+    e.preventDefault()
+    act('focus')
+  }
+  if (!panel && e.code === 'Space' && isExpanded() && !e.repeat) {
+    e.preventDefault()
+    act('play')
+  }
   if (!panel && e.ctrlKey && e.key.toLowerCase() === 'z') {
     e.preventDefault()
     act(e.shiftKey ? 'redo' : 'undo')
   }
 }
 window.goBack = () => {
+  if (isPlaying()) {
+    stop()
+    return true
+  }
+  if (document.body.classList.contains('zen')) {
+    focusMode()
+    return true
+  }
   if (panel) {
     close()
     return true
@@ -1091,10 +1298,20 @@ window.goBack = () => {
   return false
 }
 document.onvisibilitychange = () => {
-  if (document.hidden) saveNow()
+  if (document.hidden) {
+    stop()
+    saveNow()
+  }
 }
 window.addEventListener('pagehide', saveNow)
 async function init() {
+  await restoreTip()
+  setupTimeline({ ib, btn, show, close, row, bar, notify, ask, changed, tools })
+  for (const key of ['smooth', 'spacing', 'tipAngle', 'density'])
+    if (localStorage.getItem('brush.' + key)) pen[key] = Number(localStorage.getItem('brush.' + key))
+  const colors = JSON.parse(localStorage.getItem('savedPalette') || '[]')
+  if (colors.length === 21 && colors.every((c) => /^#[a-f0-9]{6}$/i.test(c)))
+    palette.splice(0, palette.length, ...colors)
   let current
   try {
     const last = localStorage.getItem('last')

@@ -1,7 +1,7 @@
 {
   "name": "andcreate",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.1.0",
   "scripts": {
     "web": "esbuild src/main.js --bundle --minify --legal-comments=eof --target=chrome100 --outfile=assets/app.js",
     "build": "bash build.sh"
