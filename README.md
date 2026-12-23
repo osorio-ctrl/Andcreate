@@ -2,7 +2,7 @@
 
 Estudio de dibujo gratuito e independiente para Android. Funciona sin conexión y sin cuenta. Puedes guardar una copia de un proyecto con todas sus capas en un espacio privado de Supabase.
 
-**[Descargar Andcreate.apk](https://github.com/osorio-ctrl/Andcreate/releases/latest/download/Andcreate.apk)** · [Versiones y sumas de comprobación](https://github.com/osorio-ctrl/Andcreate/releases) · [Alcance y referencias de REA](docs/rea.md)
+**[Descargar Andcreate.apk](https://github.com/osorio-ctrl/Andcreate/raw/refs/heads/main/dist/Andcreate.apk)** · [Versiones y sumas de comprobación](https://github.com/osorio-ctrl/Andcreate/releases) · [Alcance y referencias de REA](docs/rea.md)
 
 <img alt="Editor de Andcreate en tableta con un paisaje al atardecer y seis capas" src="docs/tableta.png" width="780">
 
@@ -48,4 +48,4 @@ El resultado es `build/Andcreate.apk`. Para las pruebas del editor, instala Pyth
 
 Al abrir la app, Andcreate consulta como máximo una vez al día la última versión estable publicada en GitHub tras una comprobación exitosa. También puedes comprobarla desde la galería. Una versión nueva se descarga automáticamente y se comprueban el paquete, la versión y la firma. Android muestra el aviso de instalación y puede pedir permiso para instalar desde Andcreate.
 
-Para publicar otra versión, incrementa versionCode y versionName, conserva la misma clave de firma y crea una publicación estable con etiqueta `vX.Y.Z` y archivo `Andcreate.apk`. Una compilación firmada con otra clave no puede actualizar la original. Las bifurcaciones deben adaptar la constante REPO y usar un identificador de paquete y un proveedor de archivos propios.
+Para publicar otra versión, incrementa versionCode y versionName, conserva la misma clave de firma y crea una publicación estable con etiqueta `vX.Y.Z` y el archivo firmado en `dist/Andcreate.apk` dentro de la etiqueta. Si se adjunta `Andcreate.apk` directamente a la publicación, se descarga ese adjunto. Para regenerar el archivo de verificación usa `cd dist && sha256sum Andcreate.apk > Andcreate.apk.sha256`. Una compilación firmada con otra clave no puede actualizar la original. Las bifurcaciones deben adaptar la constante REPO y usar un identificador de paquete y un proveedor de archivos propios.

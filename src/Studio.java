@@ -174,7 +174,15 @@ public class Studio extends Activity {
                 } else {
                     File target = ApkProvider.file(this);
                     try (FileOutputStream apk = new FileOutputStream(target)) {
-                        fetch("https://github.com/" + REPO + "/releases/download/" + tag + "/Andcreate.apk",apk,64000000);
+                        boolean attached = false;
+                        JSONArray assets = release.optJSONArray("assets");
+                        for (int i=0; assets != null && i<assets.length(); i++) {
+                            if ("Andcreate.apk".equals(assets.getJSONObject(i).optString("name"))) attached = true;
+                        }
+                        String link = attached
+                            ? "https://github.com/" + REPO + "/releases/download/" + tag + "/Andcreate.apk"
+                            : "https://raw.githubusercontent.com/" + REPO + "/refs/tags/" + tag + "/dist/Andcreate.apk";
+                        fetch(link,apk,64000000);
                     }
                     PackageInfo next = pm.getPackageArchiveInfo(target.getPath(), PackageManager.GET_SIGNING_CERTIFICATES);
                     if (next == null || !current.packageName.equals(next.packageName) ||
