@@ -206,8 +206,34 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as temp:
         touch("End", [])
         page.wait_for_timeout(110)
         assert before != page.locator("#zoom span").text_content()
+        for expected in [True, False]:
+            four = [
+                {"x": px + dx, "y": py + dy, "id": idx}
+                for idx, (dx, dy) in enumerate(
+                    [(-36, -36), (36, -36), (-36, 36), (36, 36)], 1
+                )
+            ]
+            touch("Start", four)
+            touch("End", [])
+            page.wait_for_timeout(130)
+            assert (
+                page.evaluate("document.body.classList.contains('zen')") == expected
+            ), (w, h, errors)
+            assert get() == 255
+        page.keyboard.press("f")
+        page.wait_for_selector("#return:visible")
+        page.keyboard.press("Escape")
+        page.wait_for_selector("#return", state="hidden")
+        assert page.evaluate(
+            """() => [...document.querySelectorAll('button')].filter(b=>b.offsetWidth).every(b=>b.innerText.trim()||b.ariaLabel||b.getAttribute('aria-label'))"""
+        )
         assert not errors
-        print("Presión, deshacer con dos dedos y pellizco", w, h, "OK")
+        print(
+            "Gesto de cuatro dedos, teclado, etiquetas, presión, deshacer con dos dedos y pellizco",
+            w,
+            h,
+            "OK",
+        )
         ctx.close()
 
     for w, h in [(320, 615), (800, 1024), (1080, 630)]:
