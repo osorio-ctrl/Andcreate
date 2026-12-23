@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' https://ruzvjfwfpqkjdyieaehy.supabase.co; object-src 'none'; frame-src 'none'; base-uri 'none'"
+    />
+    <link rel="icon" href="data:," />
+    <title>Andcreate</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <button id="home" data-action="gallery" aria-label="Galería">
+        <svg viewBox="0 0 96 96" width="36" height="36">
+          <path fill="#ff9276" d="M10 80L40 16Q48 2 56 16L86 80H68L48 34L28 80Z" />
+          <path fill="#ffdb90" d="M17 70Q38 38 83 54Q46 55 32 76Z" /></svg
+        ><b>Andcreate</b>
+      </button>
+      <div id="title"></div>
+      <div id="top"></div>
+    </header>
+    <main>
+      <div id="tools"></div>
+      <section id="work">
+        <div id="stage">
+          <div id="paper"><canvas id="art"></canvas><canvas id="guides"></canvas></div>
+        </div>
+        <div id="zoom"></div>
+        <div id="fit"></div>
+        <div id="controls"></div>
+      </section>
+      <aside>
+        <div id="colors"></div>
+        <div id="stack"></div>
+      </aside>
+    </main>
+    <div id="overlay" hidden>
+      <article role="dialog" aria-modal="true">
+        <div id="heading"></div>
+        <div id="inside"></div>
+      </article>
+    </div>
+    <div id="notice" role="status" hidden></div>
+    <input id="file" type="file" hidden />
+    <script src="app.js"></script>
+  </body>
+</html>

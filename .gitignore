@@ -1,0 +1,9 @@
+node_modules/
+build/
+assets/app.js
+supabase/.temp/
+*.jks
+*.p12
+*.apk
+.env*
+*.pass
